@@ -1,3 +1,4 @@
+import { getFavoriteChartInterval } from '@/stores/chartFavoriteIntervalStore';
 import {
   useCallback,
   useEffect,
@@ -76,6 +77,8 @@ export interface UnfoldingChartPanelProps {
    * across the deal's still-resting safety orders. Null/undefined draws nothing.
    */
   liquidationContext?: DealLiquidationContext | null;
+  /** More lines to draw, e.g. the draft price of a deal action being set up. */
+  extraOrderLines?: ChartOrderLine[] | undefined;
 }
 
 const DEFAULT_TIMEFRAME: TimeframeKey = 'all';
@@ -161,6 +164,7 @@ const UnfoldingChartPanel = ({
   overrideExchange,
   chartRef,
   liquidationContext,
+  extraOrderLines,
 }: UnfoldingChartPanelProps) => {
   const resolvedBotIdentifier = botId ?? bot?.id ?? null;
   const persistenceKey = getTimeframeStorageKey(resolvedBotIdentifier);
@@ -640,6 +644,10 @@ const UnfoldingChartPanel = ({
   const [avgPrices, setAvgPrices] = useState<AvgPrice[]>([]);
   const [indicators, setIndicators] = useState<ChartIndicatorConfig[]>([]);
   const getIndicatorInterval = useCallback((): string => {
+    // A starred timeframe wins over the indicators' own, and is known before
+    // the bot loads, so the chart opens on it instead of switching later.
+    const favorite = getFavoriteChartInterval();
+    if (favorite) return favorite;
     const indicators = (bot?.settings as DCABotSettings)?.indicators;
     if (!indicators?.length) return '60';
     const int =
@@ -723,8 +731,12 @@ const UnfoldingChartPanel = ({
       isDraggable: o.grey ? false : !!o.draggable,
       ...(o.grey ? { color: '#94a3b8' } : {}),
     }));
-    return liquidationLine ? [...mapped, liquidationLine] : mapped;
-  }, [exampleOrders, liquidationLine]);
+    return [
+      ...mapped,
+      ...(liquidationLine ? [liquidationLine] : []),
+      ...(extraOrderLines ?? []),
+    ];
+  }, [exampleOrders, liquidationLine, extraOrderLines]);
 
   useEffect(() => {
     indicatorStore.setChartIndicatorsContext({

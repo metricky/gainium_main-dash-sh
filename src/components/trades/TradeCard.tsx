@@ -1,5 +1,6 @@
 /* eslint-disable spacing/no-hardcoded-font-size */
 import { axisIndexProps, withAxisIndex } from '@/lib/charts/axisIndex';
+import { EditedDealIcon } from '@/components/trades/EditedDealIcon';
 import { DealActionsMenu } from '@/features/deals/actions/DealActionsMenu';
 import { dealRefFromTrade } from '@/features/deals/actions/dealRef';
 import { useChartColors } from '@/hooks/useChartColors';
@@ -32,6 +33,11 @@ import {
 import getLatestPrices from '../../helper/price';
 import { DealOrdersDialog } from '../widgets/shared/DealOrdersDialog';
 import { TrailingBadge } from './TrailingBadge';
+import {
+  DealClosedOutsideBadge,
+  DealProfitUnknown,
+} from './DealClosedOutsideBadge';
+import { isDealProfitUnknown } from '@/lib/utils/dealClosedOutside';
 import { Slot } from '@/lib/extensions';
 import { orderDataToViewOrder } from '@/utils/orders/viewOrder';
 import { baseRemainderAddFundsIds } from '@/utils/mapOrderName';
@@ -657,8 +663,10 @@ const EnhancedCard = React.memo(
           orders={ordersForDialog}
           isLoading={ordersLoading}
         />
+        {/* The Card around this already pads by p-sm; on phones a second
+            p-md inset left the content a third narrower than the card. */}
         <CardContent
-          className="p-md relative"
+          className="p-md max-md:p-1 relative"
           style={{ isolation: 'isolate' }}
           onClickCapture={handleCardContentClick}
           {...longPressHandlers}
@@ -742,6 +750,7 @@ const EnhancedCard = React.memo(
                   }
                   quoteAsset={symbolAssets.quoteAsset}
                 />
+                <DealClosedOutsideBadge deal={trade} />
               </div>
             </div>
 
@@ -768,8 +777,11 @@ const EnhancedCard = React.memo(
             </div>
 
             {trade.botName && (
-              <div className="text-base font-semibold text-foreground truncate">
-                {trade.botName}
+              <div className="flex min-w-0 items-center gap-xs">
+                <div className="text-base font-semibold text-foreground truncate">
+                  {trade.botName}
+                </div>
+                <EditedDealIcon keys={trade.editedSettings} />
               </div>
             )}
           </div>
@@ -852,20 +864,33 @@ const EnhancedCard = React.memo(
                     <div className="text-xs text-muted-foreground mb-0.5">
                       {pnlBoxLabel}
                     </div>
-                    <ProfitAndPerc
-                      value={pnlBoxValue}
-                      percentage={pnlBoxRoi}
-                      privacyMode={privacyMode}
-                      chipPosition="right"
-                      size="md"
-                      pending={pnlPending}
-                    />
-                    <PnlRangeTrack
-                      current={pnlBoxRoi}
-                      drawdown={trade.drawdown || 0}
-                      runUp={trade.runUp || 0}
-                      avgPriceDisplay={avgPriceDisplay}
-                    />
+                    {isDealProfitUnknown(trade) ? (
+                      // No range track either: its marker would place the
+                      // unknown result.
+                      <DealProfitUnknown className="text-sm font-semibold" />
+                    ) : (
+                      <>
+                        <ProfitAndPerc
+                          value={pnlBoxValue}
+                          {...(isClosedDeal &&
+                            trade.profitAsset && {
+                              quoteAsset: trade.profitAsset,
+                              quoteValue: trade.profit?.native,
+                            })}
+                          percentage={pnlBoxRoi}
+                          privacyMode={privacyMode}
+                          chipPosition="right"
+                          size="md"
+                          pending={pnlPending}
+                        />
+                        <PnlRangeTrack
+                          current={pnlBoxRoi}
+                          drawdown={trade.drawdown || 0}
+                          runUp={trade.runUp || 0}
+                          avgPriceDisplay={avgPriceDisplay}
+                        />
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -1266,13 +1291,13 @@ const SimpleCard = React.memo(
           : // `profit.totalUsd` is in US dollars whatever the quote asset.
             `${formatNumber(
               holding(
-                symbolAssets.quoteAsset,
-                trade.profit?.total || 0,
+                trade.profitAsset,
+                trade.profit?.native ?? 0,
                 trade.profit?.totalUsd || 0
               ),
               true
             )} ${currency.code}`,
-      [privacyMode, trade.profit, holding, symbolAssets.quoteAsset, currency]
+      [privacyMode, trade.profit, trade.profitAsset, holding, currency]
     );
     // Open position only: what the deal already banked is under Realized.
     const openUnrealized = Number(
@@ -1331,6 +1356,7 @@ const SimpleCard = React.memo(
                   }
                   quoteAsset={symbolAssets.quoteAsset}
                 />
+                <DealClosedOutsideBadge deal={trade} />
               </div>
             </div>
 
@@ -1386,7 +1412,13 @@ const SimpleCard = React.memo(
           {/* P&L Display */}
           <div className="grid grid-cols-2 gap-xs">
             {/* Realized P&L Box */}
-            {!trade.active && (
+            {!trade.active && isDealProfitUnknown(trade) && (
+              <div className="p-1 rounded-md border text-center bg-muted/30 border-border">
+                <div className="text-xs text-muted-foreground">Realized</div>
+                <DealProfitUnknown className="text-sm font-semibold" />
+              </div>
+            )}
+            {!trade.active && !isDealProfitUnknown(trade) && (
               <div
                 className={`p-1 rounded-md border text-center ${
                   (trade.profit?.totalUsd || 0) < 0

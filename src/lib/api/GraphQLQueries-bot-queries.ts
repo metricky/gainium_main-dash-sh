@@ -1,3 +1,4 @@
+import type { OrderExecution } from '@/types/orderExecution';
 import type {
   BotStatus,
   BotTypesEnum,
@@ -1422,6 +1423,9 @@ export const botQueries = {
     dealId: string;
     type: CloseDCATypeEnum;
     botId: string;
+    /** Spec 249 — how to close (the close dialog's execution block). */
+    execution?: OrderExecution;
+    limitPrice?: number;
   }) => {
     const query = `mutation closeDCADeal($input: closeDCADeal!) { 
                     closeDCADeal(input: $input) {
@@ -1438,6 +1442,9 @@ export const botQueries = {
     dealId: string;
     type: CloseDCATypeEnum;
     botId: string;
+    /** Spec 249 — how to close (the close dialog's execution block). */
+    execution?: OrderExecution;
+    limitPrice?: number;
   }) => {
     const query = `mutation closeComboDeal($input: closeDCADeal!) { 
                     closeComboDeal(input: $input) {
@@ -1501,6 +1508,7 @@ export const botQueries = {
     combo?: boolean;
     shareId?: string;
     category?: 'recent' | 'deals' | 'alerts';
+    types?: string[];
   }) => {
     const query = `query getBotEvents($input: getBotEventsInput!) {
       getBotEvents(input: $input) {
@@ -1799,6 +1807,39 @@ export const botQueries = {
   data {
   deals {
   ${comboDealFragment}
+  }
+  }
+  }
+  }`;
+    const variables = { input };
+    return { query, variables };
+  },
+
+  /**
+   * Just a deal's held orders (orders the exchange refuses this far from the
+   * price). Its own small query, so a backend without the field fails only
+   * this, never the deal lists.
+   */
+  getDealHeldOrders: (
+    input: { botId: string; id: string[] },
+    combo: boolean
+  ) => {
+    const field = combo ? 'getComboBotDealsById' : 'getDCABotDealsById';
+    const query = `query ${field}($input: getComboBotDealsByIdInput!) {
+  ${field}(input: $input) {
+  status
+  reason
+  data {
+  deals {
+  _id
+  heldOrders {
+    side
+    price
+    qty
+    typeOrder
+    minigridId
+    dcaLevel
+  }
   }
   }
   }

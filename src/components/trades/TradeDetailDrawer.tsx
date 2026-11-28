@@ -1,3 +1,4 @@
+import { useDealHeldOrders } from '@/hooks/bots/dca/useDealHeldOrders';
 import { useDealOrders } from '@/hooks/useDealOrders';
 import { useDealSmartOrders } from '@/hooks/bots/dca/useDealSmartOrders';
 import { useUserFees } from '@/hooks/useUserFeesService';
@@ -5,6 +6,7 @@ import { buildDealExitLines } from '@/utils/bots/dca/deal-exit-lines';
 import {
   dealCompletedOrdersToTransactions,
   dealPendingOrdersToChartLines,
+  dealHeldOrdersToChartLines,
 } from '@/utils/bots/dca/deal-chart-orders';
 import { splitDealOrders } from '@/utils/orders/viewOrder';
 import {
@@ -15,6 +17,9 @@ import {
 } from '@/stores/live';
 import {
   BotTypesEnum,
+  type AvgPrice,
+  type ComboDeals,
+  type DCADeals,
   type BotVars,
   type DCABotSettings,
   type DCAGrid,
@@ -22,7 +27,14 @@ import {
 import type { DrawerBot } from '@/types/bots/drawer';
 import type { CompoundBreakdownEntry } from '@/lib/utils/compoundBreakdown';
 import { extractPairAssets } from '@/utils/pairs';
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { exampleOrdersStore } from '@/utils/bots/dca/example-orders';
+import type { TradingViewChartRef } from '../widgets/shared/TradingViewChart/TradingViewChart';
+import {
+  DealDetailActions,
+  DealDetailChartPicker,
+} from '@/features/deals/detail/DealDetailActions';
+import { useDealDetailView } from '@/features/deals/detail/useDealDetailView';
 import { formatTradingPair } from '../../lib/utils';
 import UnfoldingChartPanel from '../bots/panels/contents/chart/UnfoldingChartPanel';
 import { buildDealLiquidationContext } from '@/utils/bots/dca/liquidation';
@@ -189,6 +201,13 @@ export const TradeDetailDrawer: React.FC<TradeDetailDrawerProps> = ({
       : null
   );
 
+  // What the details show, the action bar and the chart price picker: shared
+  // with the bot drawer's deal view.
+  const view = useDealDetailView({
+    trade,
+    rawDeal: rawDeal as DCADeals | ComboDeals | null,
+  });
+
   const { pendingOrders, completedOrders } = useMemo(
     () => splitDealOrders(dealOrders, trade.exchange, rawDeal),
     [dealOrders, trade.exchange, rawDeal]
@@ -250,19 +269,58 @@ export const TradeDetailDrawer: React.FC<TradeDetailDrawerProps> = ({
   // Feed the price chart: real pending orders + projected grey smart levels +
   // the engine-managed exits. Grey lines render automatically (BotChart maps
   // grey:true → color).
+  const heldOrders = useDealHeldOrders({
+    botId: trade.botId ?? '',
+    dealId: trade.id,
+    isCombo,
+    liveHeld: rawDeal?.heldOrders,
+    enabled: rawDeal?.status === 'open',
+  });
+
   const chartOrders = useMemo<DCAGrid[]>(
     () => [
       ...dealPendingOrdersToChartLines(pendingOrders, strategy),
+      ...dealHeldOrdersToChartLines(
+        rawDeal?.status === 'open' ? heldOrders : null,
+        pendingOrders,
+        strategy,
+        rawDeal?.symbol?.symbol ?? ''
+      ),
       ...smartChartOrders,
       ...dealExitLines,
     ],
-    [pendingOrders, smartChartOrders, strategy, dealExitLines]
+    [
+      pendingOrders,
+      smartChartOrders,
+      strategy,
+      dealExitLines,
+      heldOrders,
+      rawDeal?.status,
+      rawDeal?.symbol?.symbol,
+    ]
   );
 
   const chartTransactions = useMemo(
     () => dealCompletedOrdersToTransactions(completedOrders),
     [completedOrders]
   );
+
+  // The deal's breakeven line, as the bot drawer draws it. The order section
+  // publishes the deal's orders and fills to the chart, but not this.
+  const avgPrice = Number(rawDeal?.avgPrice ?? trade.avgPrice ?? 0);
+  const chartAvgPrices = useMemo<AvgPrice[]>(
+    () =>
+      tradeBotType !== BotTypesEnum.grid && avgPrice > 0
+        ? [{ price: avgPrice, label: 'Breakeven', symbol: symbolString }]
+        : [],
+    [tradeBotType, avgPrice, symbolString]
+  );
+  useEffect(() => {
+    exampleOrdersStore.setAvgPrices(chartAvgPrices);
+    return () => exampleOrdersStore.setAvgPrices([]);
+  }, [chartAvgPrices]);
+
+  const chartWidgetRef = useRef<TradingViewChartRef | null>(null);
 
   return (
     <DetailDrawer
@@ -280,6 +338,7 @@ export const TradeDetailDrawer: React.FC<TradeDetailDrawerProps> = ({
             <div className="h-full flex flex-col">
               <div className="flex-1 overflow-hidden">
                 {trade.botId ? (
+                  <div className="relative h-full w-full">
                   <UnfoldingChartPanel
                     botId={trade.botId}
                     bot={chartBot}
@@ -295,7 +354,14 @@ export const TradeDetailDrawer: React.FC<TradeDetailDrawerProps> = ({
                     liquidationContext={liquidationContext}
                     enabled={true}
                     className="h-full"
+                    chartRef={chartWidgetRef}
+                    extraOrderLines={view.picker.lines}
                   />
+                  <DealDetailChartPicker
+                    view={view}
+                    chartRef={chartWidgetRef}
+                  />
+                  </div>
                 ) : (
                   <div className="flex items-center justify-center h-full text-muted-foreground">
                     Chart data not available
@@ -329,8 +395,9 @@ export const TradeDetailDrawer: React.FC<TradeDetailDrawerProps> = ({
         </DetailDrawerHeader>
 
         <DetailDrawerBody>
+          <DealDetailActions view={view} chartBeside={!!trade.botId} />
           <TradeDetailContent
-            trade={trade}
+            trade={view.displayTrade}
             privacyMode={privacyMode}
             showChips={true}
             pendingOrders={pendingOrders}

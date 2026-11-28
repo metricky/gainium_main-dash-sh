@@ -1,5 +1,359 @@
 # Changelog
 
+## [2.140.5] - 2026-11-28
+
+### Fixed
+
+- Divergences indicator: the Oscillators field is a multi-choice list again, with the default oscillators ticked, so "Min number of divergences" above 1 can trigger
+
+## [2.140.4] - 2026-11-27
+
+### Changed
+
+- Chart buy/sell icons no longer cover the candles: each fill is a small fixed-size triangle with a thin, see-through ring whose size shows the order's value. A new "Icon size by order value" option in the chart's Chart menu draws every ring the same size instead.
+
+## [2.140.3] - 2026-11-27
+
+### Fixed
+
+- Backtests on tokenized stocks load much faster: candle pages now overlap by one bar, so weekend and overnight closures are bridged in place instead of each being re-requested after the progress bar already shows the pair as loaded
+
+## [2.140.2] - 2026-11-27
+
+### Fixed
+
+- Bot form footer: the capital-required chip shows the tokenized stock's logo instead of a letter tile on short spot bots
+
+## [2.140.1] - 2026-11-27
+
+### Fixed
+
+- Connecting or renewing a Hyperliquid wallet from another network no longer fails with "Failed to get chain ID from wallet" on the first try; the renewal also shows the address being approved while the wallet asks to sign
+
+## [2.140.0] - 2026-11-27
+
+### Added
+
+- Hyperliquid connections show when their API wallet is about to expire or has expired, with a one-click renewal from Exchanges, Portfolio and notifications
+
+### Changed
+
+- New Hyperliquid API wallets are approved for 179 days instead of 90
+- Error messages in dialogs are shown in a clear, contained error box.
+
+### Fixed
+
+- After editing a connection, its key and balance stay shown correctly instead of changing until the next reload
+- Renewing or adding a Hyperliquid connection gives the new API wallet to every connection on that wallet, instead of leaving the others on the replaced one
+
+## [2.139.2] - 2026-11-27
+
+### Changed
+
+- Bot drawer: a deal's details now have the same action bar, inline forms and chart price picker as the deal details drawer, and show the live deal's figures
+
+## [2.139.1] - 2026-11-26
+
+### Fixed
+
+- Deal details drawer: the chart shows the deal's breakeven line, and every figure in the drawer (average price, balances, usage, profit, levels) now comes from the live deal, so they match the chart
+
+## [2.139.0] - 2026-11-26
+
+### Added
+
+- Deal details drawer: an action bar (add/reduce funds, next DCA, close, and more) whose forms open inline beside the chart; limit prices can be picked on the chart or set by dragging a draft line
+
+### Fixed
+
+- Change DCA levels: the new-levels preview and the max shown now work on deals with DCA turned off
+- Limit price presets wrap instead of being cut off in narrow dialogs
+
+## [2.138.4] - 2026-11-26
+
+### Changed
+
+- Bot saves send each stage's order execution cleaned to the settings its mode uses; the in-browser backtest engine pinned in the lockfile is current
+
+## [2.138.3] - 2026-11-26
+
+### Fixed
+
+- In-browser grid backtests bucket their daily and monthly stats in the browser's time zone, like DCA and combo backtests
+
+## [2.138.2] - 2026-11-26
+
+### Fixed
+
+- Server-side backtests send the browser's time zone, so their daily and monthly stats and timer starts match the same backtest run in the browser
+
+## [2.138.1] - 2026-11-26
+
+### Fixed
+
+- Chart fill markers are sized against the typical order instead of the largest, so bots with equal-size orders (grids) keep the usual marker size, and hovering a large marker now works anywhere on it.
+
+## [2.138.0] - 2026-11-26
+
+### Added
+
+- Add funds uses the same order type block as Close deal: market, limit with quick price buttons, chasing limit or split order; Reduce funds offers market or limit
+
+## [2.137.9] - 2026-11-26
+
+### Changed
+
+- Chart buy/sell markers are sized by order value, so larger orders stand out, and hovering a marker shows its side, quantity, price and value.
+
+## [2.137.8] - 2026-11-26
+
+### Fixed
+
+- Deals whose position was closed on the exchange now say so ("Closed on exchange" / "Liquidated"), and show "Unknown" instead of a misleading profit when the exchange's fills could not price the close
+
+## [2.137.7] - 2026-11-25
+
+### Fixed
+
+- Deal charts draw orders the exchange will not accept yet (too far from the price) as grey lines where they will rest once the price is near, instead of leaving those levels empty.
+
+## [2.137.6] - 2026-11-25
+
+### Changed
+
+- Charts remember the starred timeframe and open on it — bot and deal charts start there even when the bot's indicators use another timeframe. With several starred, the shortest counts.
+
+## [2.137.5] - 2026-11-25
+
+### Changed
+
+- The "Stop after X accumulated bot profit or loss" help text now says it counts realized profit from closed deals only
+
+## [2.137.4] - 2026-11-25
+
+### Fixed
+
+- Trading terminal: Place Order no longer sends a trade below the exchange minimum when it is clicked right after typing the amount; the minimum error now shows, and disables the button, while the amount is still being typed
+
+## [2.137.3] - 2026-11-25
+
+### Fixed
+
+- When a request is refused because the login session is no longer recognised ("User not found" in the response), the dashboard now re-checks the session and asks you to sign in again if it has ended, instead of staying signed in while every save fails
+
+## [2.137.2] - 2026-11-25
+
+### Fixed
+
+- Bot and deal charts of a bot with multiple stop-loss targets now draw those targets, instead of the single stop-loss percentage the bot ignores while multiple targets are on
+
+## [2.137.1] - 2026-11-22
+
+### Fixed
+
+- Trading Terminal Exchange tab: when an exchange account cannot be read, the tab shows the exchange's error instead of an empty list, and a partial list shows a warning naming the accounts that are missing. The Portfolio futures card no longer treats a failed positions read as "no positions".
+
+## [2.137.0] - 2026-11-22
+
+### Added
+
+- Backtest settings: an optional Budget for spot DCA bots. When set, the backtest skips deals and DCA orders the budget cannot pay for, and the results show how many were skipped
+
+## [2.136.0] - 2026-11-22
+
+### Added
+
+- Bot Events tab: the Type filter takes several types at once (e.g. Errors and Warnings together)
+
+## [2.135.20] - 2026-11-21
+
+### Fixed
+
+- Trading terminal: "Capital required" no longer multiplies the order by a Max open deals value carried over from a loaded bot template
+
+## [2.135.19] - 2026-11-21
+
+### Added
+
+- Trades list and cards mark deals whose settings were edited and differ from their bot, with the differing settings in the tooltip
+
+## [2.135.18] - 2026-11-21
+
+### Changed
+
+- Data table scroll arrows end at the last row instead of covering the scrollbar, and use the frosted-glass surface that follows the visual effects setting.
+
+### Fixed
+
+- Data table scroll arrows no longer cover pinned columns (selection, actions and other pinned columns).
+
+## [2.135.17] - 2026-11-21
+
+### Changed
+
+- Close deal opens on the same order execution block as the bot form (market, limit, chasing limit, split); it starts as a chasing limit from the order book with a visible market timeout, and Limit takes a price (default: the live market price) with quick buttons beside it
+- Quick value buttons (25/50/75 %, price and percent presets, leverage, ratios) share one look across the app and highlight the preset the field holds
+
+## [2.135.16] - 2026-11-21
+
+### Fixed
+
+- Backtest Stats tab: DCA Usage figures are labelled in the currency the orders are paid in (quote for a spot long, base for a spot short) instead of the profit currency
+
+## [2.135.15] - 2026-11-21
+
+### Fixed
+
+- Execute next DCA on a deal that has taken Add Funds: the dialog no longer counts the Add Funds fill as a DCA level, so it names and requests the level the bot will actually execute instead of being refused with "the deal has moved on"
+
+## [2.135.14] - 2026-11-21
+
+### Fixed
+
+- Profit widgets keep working against a backend that does not yet accept the reporting-currency profit input: they ask again in USD instead of failing
+
+## [2.135.13] - 2026-11-21
+
+### Fixed
+
+- Combo deal charts with smart grids draw every not-placed grid level, built from each live grid instead of the projected ladder
+- Account profit widgets ask for profit in the reporting currency, so profit made in that currency shows at face value and older profit no longer moves with today's exchange rate
+- Realized profit of deals traded in the reporting currency shows at face value on trade cards, trade details and the bot deals table (the deals table showed the wrong amount for such deals)
+
+## [2.135.12] - 2026-11-21
+
+### Fixed
+
+- Bot view chart draws indicator levels bound to a global variable at the variable's value, not the value saved on the bot
+
+## [2.135.11] - 2026-11-20
+
+### Changed
+
+- Maintenance warning query requests the banner style
+
+## [2.135.10] - 2026-11-19
+
+### Fixed
+
+- Portfolio balances: FREE no longer counts funds a bot has already locked in its open position and resting orders
+
+## [2.135.9] - 2026-11-19
+
+### Fixed
+
+- Change DCA levels on a deal that has taken Add Funds: the current level and max no longer count the Add Funds fill as a DCA level, so the max can be lowered to the DCA orders that actually filled
+
+## [2.135.8] - 2026-11-18
+
+### Fixed
+
+- Combo bot form: Coverage and Avg. Down Power no longer show 0.00% when "Active minigrids on deal start" covers every DCA level.
+
+## [2.135.7] - 2026-11-18
+
+### Fixed
+
+- Combo bot Required Capital now includes every DCA level when "Active minigrids on deal start" covers all of them, instead of showing only the base order.
+
+## [2.135.6] - 2026-11-18
+
+### Fixed
+
+- Portfolio Balances: Max Bot Usage and Planned now show what your active DCA and Combo bots still need, and Free deducts it, instead of always reading zero.
+
+## [2.135.5] - 2026-11-18
+
+### Changed
+
+- Sign-up form names where the license key comes from: app.gainium.io → Settings → License Key
+
+## [2.135.4] - 2026-11-18
+
+### Fixed
+
+- Bot details panel on phones: the Deals and Settings tabs no longer leave an empty strip below the table, and deal cards use the full card width
+
+## [2.135.3] - 2026-11-18
+
+### Fixed
+
+- Backtest Stats tab shows the take profit, stop loss and DCA conditions the bot uses (indicators, webhook, Move SL) instead of unused percentage targets, and labels the DCA order size in the order currency
+
+## [2.135.2] - 2026-11-17
+
+### Changed
+
+- Prices for your connected exchanges load first; other exchanges refresh every 5 minutes instead of every minute
+
+## [2.135.1] - 2026-11-17
+
+### Changed
+
+- Confetti no longer plays when visual effects are turned off
+
+### Fixed
+
+- Help Center: tables in an article opened as a full page now render as tables instead of a line of raw pipes; the article page and the help article dialog share one renderer
+
+## [2.135.0] - 2026-11-16
+
+### Added
+
+- KAMA, ALMA and LSMA moving-average types for the Moving Averages and MA Ratio indicators
+- On-Balance Volume, Chaikin Money Flow and Choppiness Index indicators: bot conditions, chart studies and divergence oscillators (OBV, CMF)
+
+### Fixed
+
+- Divergences chart study draws every selected oscillator, not only RSI
+
+## [2.134.0] - 2026-11-16
+
+### Added
+
+- DCA by indicators: each DCA level is a collapsible card with its own AND/OR indicator groups, using the same editor as deal start
+- Hide on chart toggle on every bot indicator; the same indicator used in several sections (e.g. deal start and a DCA level) is drawn once, and hiding it from any of them hides it
+
+## [2.133.4] - 2026-11-15
+
+### Fixed
+
+- Bot drawer deals table: the orders dialog opened from a deal's Usage gauge lists every order of the deal, including the base order and early DCA levels, on bots with a long order history
+
+## [2.133.3] - 2026-11-15
+
+### Fixed
+
+- A deal opened from the bot drawer lists all of its orders, including the base order, on bots with a long order history
+
+## [2.133.2] - 2026-11-15
+
+### Changed
+
+- Bot details panel: widgets no longer have a full-screen button or triple-click full-screen shortcut
+
+## [2.133.1] - 2026-11-15
+
+### Fixed
+
+- Bot details panel: the Deals table fills the tab with its header and pagination always in view, the Settings section bar stays fixed while scrolling, and both tabs' full-screen buttons sit in their toolbars instead of on a row of their own
+
+## [2.133.0] - 2026-11-15
+
+### Added
+
+- Order execution setting for the base order, DCA orders, take profit and stop loss: Market, Limit, Chasing limit and Split order
+
+### Fixed
+
+- A restored bot form draft keeps its values instead of being overwritten by the Quick setup preset
+
+## [2.132.4] - 2026-11-15
+
+### Added
+
+- Navigation sidebar: extension slot for a promotional entry above the trading-mode footer
+
 ## [2.132.3] - 2026-11-13
 
 ### Fixed

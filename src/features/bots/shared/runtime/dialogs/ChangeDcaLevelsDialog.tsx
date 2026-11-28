@@ -9,6 +9,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { InlineError } from '@/components/ui/inline-error';
+import { useDialogPresentation } from '@/components/ui/dialog-presentation';
 import { Label } from '@/components/ui/label';
 import { NumberInput } from '@/components/ui/number-input';
 import { InfoIcon, Tooltip } from '@/components/ui/tooltip';
@@ -25,9 +27,12 @@ export interface ChangeDcaLevelsDialogProps {
   open: boolean;
   /** Update handler when dialog visibility changes */
   onOpenChange: (open: boolean) => void;
-  /** Number of DCA levels already filled on the deal (`levels.complete - 1`) */
+  /**
+   * Number of the deal's configured DCA levels already filled — not counting
+   * Add Funds fills (see `dcaLadderStanding`)
+   */
   currentLevel: number;
-  /** Current max DCA levels configured for the deal (`levels.all - 1`) */
+  /** Current max DCA levels configured for the deal (see `dcaLadderStanding`) */
   maxLevel: number;
   /**
    * Invoked with the new max DCA levels. `0` turns DCA off; a positive value
@@ -76,6 +81,7 @@ export const ChangeDcaLevelsDialog: React.FC<ChangeDcaLevelsDialogProps> = ({
   previewDeal,
 }) => {
   const minValue = Math.max(0, currentLevel);
+  const inline = useDialogPresentation() === 'inline';
   const [value, setValue] = React.useState<number>(maxLevel);
 
   React.useEffect(() => {
@@ -185,13 +191,15 @@ export const ChangeDcaLevelsDialog: React.FC<ChangeDcaLevelsDialogProps> = ({
               </Button>
             </div>
             {error ? (
-              <div className="text-sm text-destructive">{error}</div>
+              <InlineError message={error} />
             ) : null}
           </div>
 
-          {previewDeal ? (
-            // Laid out (invisible) even before a level is added: the dialog is
-            // centred, so any growth here would move the stepper above it.
+          {previewDeal && (!inline || addedLevels.length > 0) ? (
+            // A modal lays this out (invisible) even before a level is added:
+            // it is centred, so any growth here would move the stepper above
+            // it. Drawn inline nothing is centred, so it only appears when
+            // there is a level to show.
             <div
               className={cn(
                 'space-y-xs',
@@ -208,7 +216,10 @@ export const ChangeDcaLevelsDialog: React.FC<ChangeDcaLevelsDialogProps> = ({
               </div>
               <div
                 ref={levelsListRef}
-                className="h-56 overflow-y-auto divide-y divide-border rounded-lg bg-muted/20 text-sm"
+                className={cn(
+                  'overflow-y-auto divide-y divide-border rounded-lg bg-muted/20 text-sm',
+                  inline ? 'max-h-56' : 'h-56'
+                )}
                 data-testid="change-dca-new-levels"
               >
                 {addedLevels.map((l) => (
@@ -257,11 +268,11 @@ export const ChangeDcaLevelsDialog: React.FC<ChangeDcaLevelsDialogProps> = ({
             </div>
           ) : null}
           {preview?.kind === 'refuse' ? (
-            <div className="text-sm text-destructive">
+            <InlineError>
               Not enough {preview.quoteAsset}: ≈ {fmt(preview.buyQuote)}{' '}
               needed, {fmt(Math.max(0, preview.freeQuote - preview.reservedQuote))}{' '}
               available
-            </div>
+            </InlineError>
           ) : null}
         </div>
 

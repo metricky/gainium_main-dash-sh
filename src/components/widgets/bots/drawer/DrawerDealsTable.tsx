@@ -67,6 +67,14 @@ import { useAuthStore } from '@/stores/authStore';
 import type { ViewOrder } from '@/types/bots';
 import { transformDealToTrade, type TransformedTrade } from '@/types/dcaDeal';
 import { TrailingBadge } from '@/components/trades/TrailingBadge';
+import {
+  DealClosedOutsideBadge,
+  DealProfitUnknown,
+} from '@/components/trades/DealClosedOutsideBadge';
+import {
+  dealClosedOutside,
+  isDealProfitUnknown,
+} from '@/lib/utils/dealClosedOutside';
 import { Button } from '../../../ui/button';
 import {
     ProfitAndPerc,
@@ -92,6 +100,8 @@ import {
 import CoinPair from '../../../widgets/shared/CoinPair';
 import { Slot } from '../../../../lib/extensions';
 import { DealOrdersDialog } from '../../../widgets/shared/DealOrdersDialog';
+import { useDealOrders } from '@/hooks/useDealOrders';
+import { splitDealOrders } from '@/utils/orders/viewOrder';
 import { SYMBOL_COLUMN_FILTER_META } from '../../../widgets/shared/symbolColumnFilterMeta';
 import { DealsLoadingIndicator } from './DealsLoadingIndicator';
 import { DrawerSection } from './DrawerSection';
@@ -1005,7 +1015,12 @@ export const DrawerDealsTable: React.FC<DrawerDealsTableProps> = ({
           // Trailing is invisible otherwise: the dot only says open/closed, and
           // an armed trailing exit replaces the deal's TP/SL entirely, so
           // without this the user cannot tell a deal is riding its best price.
-          if (!trade.trailingMode || trade.trailingLevel === undefined) {
+          // A deal closed on the exchange (not by the bot) says so here.
+          const closedOutside = !!dealClosedOutside(trade);
+          if (
+            (!trade.trailingMode || trade.trailingLevel === undefined) &&
+            !closedOutside
+          ) {
             return chip;
           }
           return (
@@ -1026,6 +1041,7 @@ export const DrawerDealsTable: React.FC<DrawerDealsTableProps> = ({
                     : trade.symbol.quoteAsset
                 }
               />
+              <DealClosedOutsideBadge deal={trade} />
             </div>
           );
         },
@@ -1944,6 +1960,7 @@ export const DrawerDealsTable: React.FC<DrawerDealsTableProps> = ({
       meta: { filterType: 'number', reportingUsd: true },
       cell: ({ row }) => {
         const trade = row.original;
+        if (isDealProfitUnknown(trade)) return <DealProfitUnknown />;
         const realizedPnl = trade.profit?.totalUsd || trade.pnl || 0;
         const cost = trade.cost || 0;
         const percentage = cost > 0 ? (realizedPnl / cost) * 100 : 0;
@@ -1951,7 +1968,7 @@ export const DrawerDealsTable: React.FC<DrawerDealsTableProps> = ({
           <ProfitAndPerc
             value={realizedPnl}
             quoteAsset={dealProfitAsset(trade)}
-            quoteValue={trade.profit?.total}
+            quoteValue={trade.profit?.native}
             percentage={percentage}
             privacyMode={privacyMode}
             chipPosition="right"
@@ -1982,6 +1999,7 @@ export const DrawerDealsTable: React.FC<DrawerDealsTableProps> = ({
       meta: { filterType: 'number' },
       cell: ({ row }) => {
         const trade = row.original;
+        if (isDealProfitUnknown(trade)) return <DealProfitUnknown />;
         const realizedPnl = trade.profit?.totalUsd || trade.pnl || 0;
         const cost = trade.cost || 0;
         const percentage = cost > 0 ? (realizedPnl / cost) * 100 : 0;
@@ -2010,6 +2028,7 @@ export const DrawerDealsTable: React.FC<DrawerDealsTableProps> = ({
       meta: { filterType: 'number' },
       cell: ({ row }) => {
         const trade = row.original;
+        if (isDealProfitUnknown(trade)) return <DealProfitUnknown />;
         if (trade.active && pricesLoading) {
           return <Skeleton className="h-4 w-16" />;
         }
@@ -2054,6 +2073,7 @@ export const DrawerDealsTable: React.FC<DrawerDealsTableProps> = ({
       meta: { filterType: 'number' },
       cell: ({ row }) => {
         const trade = row.original;
+        if (isDealProfitUnknown(trade)) return <DealProfitUnknown />;
         if (trade.active && pricesLoading) {
           return <Skeleton className="h-4 w-12" />;
         }
@@ -2138,15 +2158,24 @@ export const DrawerDealsTable: React.FC<DrawerDealsTableProps> = ({
     transformedTradePosition
   );
 
-  const ordersForDealDialog = useMemo(
-    () =>
-      selectedDealForOrders
-        ? [...pendingOrders, ...completedOrders].filter(
-            (o) => o.dealId === selectedDealForOrders.id
-          )
-        : [],
-    [completedOrders, pendingOrders, selectedDealForOrders]
-  );
+  // The usage gauge's orders dialog lists the deal's own orders. The
+  // `pendingOrders`/`completedOrders` props are the bot-level pool, capped at
+  // its 2×500 newest orders, so on a busy bot an older deal's base order and
+  // early DCA levels are not in it — fetch the deal itself, only while the
+  // dialog is open. A hedge deal belongs to its leg's bot, hence `botId`.
+  const dialogDeal = ordersDialogOpen ? selectedDealForOrders : null;
+  const { orders: dialogDealOrders, isLoading: dialogDealOrdersLoading } =
+    useDealOrders(
+      dialogDeal ? (dialogDeal.botId || botId || '') : '',
+      dialogDeal?.id ?? '',
+      isComboLike ? BotTypesEnum.combo : BotTypesEnum.dca
+    );
+  const ordersForDealDialog = useMemo(() => {
+    if (!dialogDeal) return [];
+    const { pendingOrders: pending, completedOrders: completed } =
+      splitDealOrders(dialogDealOrders, dialogDeal.exchange);
+    return [...pending, ...completed];
+  }, [dialogDeal, dialogDealOrders]);
   const showTable = useMemo(
     () => (selectedTab === 'active' ? activeDeals : closedDeals).length > 0,
     [selectedTab, activeDeals, closedDeals]
@@ -2318,8 +2347,9 @@ export const DrawerDealsTable: React.FC<DrawerDealsTableProps> = ({
         widgetType="drawer-deals-table"
         title="Deals"
         bare
+        fill
       >
-        <div className="w-full h-full flex flex-col">
+        <div className="w-full h-full min-h-0 flex flex-col">
           {showTable ? (
             <DataTable
               tableId={`${widgetId}-${selectedTab}-deals`}
@@ -2427,6 +2457,7 @@ export const DrawerDealsTable: React.FC<DrawerDealsTableProps> = ({
           }
           exchange={selectedDealForOrders.exchange}
           orders={ordersForDealDialog}
+          isLoading={dialogDealOrdersLoading}
         />
       )}
 

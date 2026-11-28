@@ -1,5 +1,6 @@
 import React from 'react';
 import { HelpArticlePill } from '@/components/ui/HelpArticlePill';
+import { InlineError } from '@/components/ui/inline-error';
 import {
   Dialog,
   DialogContent,
@@ -59,8 +60,10 @@ import {
   resolveFieldKey,
   resolveFieldLabel,
   resolveFieldOptions,
+  selectedMultiOptions,
   shouldDisableField,
   shouldHideField,
+  toggleMultiOption,
   withGatingParams,
 } from '@/utils/indicators/indicatorFieldGating';
 
@@ -266,19 +269,17 @@ export const IndicatorConfigurationModal: React.FC<
       case 'select':
       case 'interval': {
         if (field.multiple) {
-          const raw = Array.isArray(value)
-            ? value
-            : Array.isArray(field.defaultValue)
-              ? field.defaultValue
-              : [];
-          const selectedValues = raw.map(Number);
+          const selected = selectedMultiOptions(
+            value,
+            field,
+            resolvedOptions
+          );
           return (
             <div key={field.key} className="space-y-1.5">
               {commonLabel}
               <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                 {resolvedOptions?.map((option) => {
-                  const numVal = Number(option.value);
-                  const checked = selectedValues.includes(numVal);
+                  const checked = selected.includes(option);
                   return (
                     <div
                       key={String(option.value)}
@@ -289,10 +290,15 @@ export const IndicatorConfigurationModal: React.FC<
                         checked={checked}
                         disabled={disabled}
                         onCheckedChange={(c) => {
-                          const next = c
-                            ? [...selectedValues, numVal].sort((a, b) => a - b)
-                            : selectedValues.filter((v) => v !== numVal);
-                          updateParam(field.key, next);
+                          updateParam(
+                            field.key,
+                            toggleMultiOption(
+                              selected,
+                              option,
+                              c === true,
+                              resolvedOptions
+                            )
+                          );
                         }}
                       />
                       <Label
@@ -526,16 +532,13 @@ export const IndicatorConfigurationModal: React.FC<
               }}
             >
               {errors.length > 0 ? (
-                <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-md text-sm text-destructive shadow-sm">
-                  <p className="mb-2 font-medium">
-                    Please review the highlighted fields:
-                  </p>
-                  <ul className="ml-4 list-disc space-y-1 text-destructive">
+                <InlineError title="Please review the highlighted fields:">
+                  <ul className="ml-4 list-disc space-y-1">
                     {errors.map((key) => (
                       <li key={key}>{getFieldLabel(definition, key) ?? key}</li>
                     ))}
                   </ul>
-                </div>
+                </InlineError>
               ) : null}
 
               <ScrollArea className="max-h-104 pr-1">

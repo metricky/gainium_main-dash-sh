@@ -1,4 +1,5 @@
 import { toBaseFundingMode } from '@/lib/baseFunding/baseFundingApi';
+import { sanitizeExecution } from '@/types/orderExecution';
 /**
  * Modular field mapping utilities for DCA bot forms.
  * Provides organized, debuggable field mapping for bot settings.
@@ -54,6 +55,7 @@ import {
   type DCACustom,
   type MultiTP,
   IndicatorEnum,
+  MAEnum,
 } from '@/types';
 import type { BotFormData } from '@/types/bots/form';
 import type { IndicatorConfig } from '@/types/indicators';
@@ -180,6 +182,9 @@ const normalizeIndicatorParamsRecord = (
     'divPivotRight',
     'divRangeLower',
     'divRangeUpper',
+    'obvMaLength',
+    'cmfLength',
+    'chopLength',
   ];
 
   const fieldsAsString: (keyof IndicatorConfig)[] = [
@@ -187,6 +192,7 @@ const normalizeIndicatorParamsRecord = (
     'indicatorValue2',
     'groupId',
     'uuid',
+    'dcaLevel',
     'maUUID',
     'xoUUID',
     'stochUpper',
@@ -353,6 +359,13 @@ const pruneUnusedCloseIndicators = (
   });
 };
 
+const EXECUTION_FIELDS = [
+  'entryExecution',
+  'dcaExecution',
+  'tpExecution',
+  'slExecution',
+] as const;
+
 /**
  * Basic bot settings mapping - Core fields that always work
  */
@@ -499,6 +512,7 @@ export const mapBasicFields = (formData: BotFormData): FieldMappingResult => {
         | 'hodlAt'
         | 'hodlNextBuy'
         | 'terminalDealType'
+        | (typeof EXECUTION_FIELDS)[number]
       >
     > = {
       name: nameValue,
@@ -634,6 +648,18 @@ export const mapBasicFields = (formData: BotFormData): FieldMappingResult => {
           fieldsMapped.push('hodlNextBuy');
         }
       }
+    }
+
+    // How each stage's orders are placed (market / limit / chase / split).
+    // Sent as the form holds it, cleaned to the keys its mode reads, the same
+    // way the reverse mapper reads it back; null = not set, the legacy
+    // order-type fields (kept in step by the form) decide.
+    for (const key of EXECUTION_FIELDS) {
+      fieldsProcessed.push(key);
+      basicFields[key] = sanitizeExecution(
+        (isComboBot ? formData.combo : formData.dca)[key]
+      );
+      fieldsMapped.push(key);
     }
 
     return {
@@ -4663,6 +4689,32 @@ export const mapFormDataToBackend = (
       ) {
         // not read by any of them either
         i.indicatorLength = i.indicatorLength || 14;
+      }
+      if (
+        i.type === IndicatorEnum.obv ||
+        i.type === IndicatorEnum.cmf ||
+        i.type === IndicatorEnum.chop
+      ) {
+        // No percentile, between or upper value on these three (the API
+        // refuses them), and none carried over from the type the condition
+        // had before.
+        i.percentile = false;
+        delete i.indicatorValue2;
+        // Each reads its own length field; indicatorLength is only what the
+        // engine logs.
+        i.indicatorLength =
+          i.indicatorLength ||
+          (i.type === IndicatorEnum.obv
+            ? (i.obvMaLength ?? 20)
+            : i.type === IndicatorEnum.cmf
+              ? (i.cmfLength ?? 20)
+              : (i.chopLength ?? 14));
+      }
+      if (i.type === IndicatorEnum.obv) {
+        // OBV is compared with its own average, never a value: the API takes
+        // only '0' here, whatever the previous type left behind.
+        i.indicatorValue = '0';
+        i.obvMaType = String(i.obvMaType || MAEnum.sma).toLowerCase() as MAEnum;
       }
       if (
         i.type === IndicatorEnum.session &&

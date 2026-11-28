@@ -17,20 +17,63 @@ export interface ExecuteNextDcaEligibilityTrade {
   levels?: { complete: number; all: number } | undefined;
 }
 
-/**
- * `levels.complete` counts the base order as 1, and the engine numbers safety
- * orders from 1 — so the next safety order's level number IS `levels.complete`.
- * (The engine relies on the same identity: `addDCAOrderByIndicator` matches
- * `levels.complete === index + 1` against `levelNumber === index + 1`.)
- *
- * The count a user sees, "2 / 5", is `levels.complete - 1` of `levels.all - 1`,
- * because both totals include the base order. Same arithmetic
- * `ChangeDcaLevelsDialog` uses.
- */
-export function nextDcaLevelNumber(trade: {
+/** What {@link dcaLadderStanding} reads off a raw DCA deal. */
+export interface DcaLadderStandingDeal {
   levels?: { complete: number; all: number } | undefined;
-}) {
-  return trade.levels?.complete || 1;
+  funds?:
+    | readonly { consumesLadderLevel?: boolean | null | undefined }[]
+    | null
+    | undefined;
+  settings?:
+    | {
+        dcaCondition?: string | null | undefined;
+        ordersCount?: string | number | null | undefined;
+        useDca?: boolean | null | undefined;
+      }
+    | null
+    | undefined;
+}
+
+/**
+ * Where a DCA deal stands in its CONFIGURED ladder, for "Change DCA levels"
+ * and "Execute next DCA": how many of its safety orders have filled, and how
+ * many it has in all. The next level the engine executes is `filled + 1`.
+ *
+ * `levels` does not answer either on a deal that has taken Add Funds: the fill
+ * increments `levels.complete` and grows `levels.all`, but it is not one of the
+ * bot's levels. `filled` is main-app's `nextLadderLevel - 1` — `complete`
+ * minus the base order minus every `deal.funds` entry that took no level.
+ * `max` is the ladder size main-app's `dcaLadderSize` reads, the deal's own
+ * `ordersCount`, except on an indicator / custom ladder (not sized by it) or a
+ * deal whose settings are not to hand, which keep `levels.all - 1`. A deal
+ * with DCA switched off has no ladder (main-app passes a ladder size of 0), so
+ * its max is what has already filled, whatever `ordersCount` still says.
+ */
+export function dcaLadderStanding(deal: DcaLadderStandingDeal): {
+  filled: number;
+  max: number;
+} {
+  const outsideLadder = (deal.funds ?? []).filter(
+    (f) => f?.consumesLadderLevel !== true
+  ).length;
+  const filled = Math.max(
+    0,
+    (deal.levels?.complete || 1) - 1 - outsideLadder
+  );
+  const condition = deal.settings?.dcaCondition;
+  const ordersCount = parseInt(`${deal.settings?.ordersCount ?? ''}`, 10);
+  const sizedByCount =
+    condition !== 'indicators' &&
+    condition !== 'custom' &&
+    Number.isFinite(ordersCount) &&
+    ordersCount >= 0;
+  const max =
+    deal.settings?.useDca === false
+      ? 0
+      : sizedByCount
+        ? ordersCount
+        : (deal.levels?.all || 1) - 1;
+  return { filled, max: Math.max(filled, max) };
 }
 
 /**

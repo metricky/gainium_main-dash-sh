@@ -2,6 +2,7 @@ import {
   computeDealUnrealizedPnlFromPrices,
   serverDealUnrealizedPnl,
 } from '@/lib/utils/dealUnrealizedPnl';
+import { tradeProfitFace } from '@/utils/bots/reportingProfit';
 import {
   calculateDealCost,
   calculateDealSize,
@@ -43,8 +44,21 @@ export type TradeChartPoint = {
   price: number;
 };
 
+/**
+ * Spec 250 — the settings a hand edit left different from the bot's, or
+ * undefined when the deal was not edited or matches its bot.
+ */
+export const editedSettingsOf = (
+  settings?: { changed?: boolean | null; changedKeys?: string[] | null } | null
+): string[] | undefined =>
+  settings?.changed && settings.changedKeys && settings.changedKeys.length > 0
+    ? settings.changedKeys
+    : undefined;
+
 export type TransformedTrade = DealPositionValue & {
   active: boolean;
+  /** Currency `profit.native` is in, when the deal says (see `tradeProfitFace`). */
+  profitAsset?: string;
   id: string;
   type: 'DCA' | 'Combo' | 'Hedge DCA' | 'Hedge Combo' | 'Grid' | 'Terminal';
   /** True for terminal deals — they have no bot page, so bot links are hidden */
@@ -67,6 +81,8 @@ export type TransformedTrade = DealPositionValue & {
   exchangeUUID?: string | undefined;
   botId?: string | undefined; // Added to support orders fetching
   botName?: string | undefined;
+  /** Settings a hand edit left different from the bot's (spec 250). */
+  editedSettings?: string[] | undefined;
   currentBalance: {
     base: number;
     quote: number;
@@ -89,6 +105,8 @@ export type TransformedTrade = DealPositionValue & {
         totalUsd: number;
         pureBase: number;
         pureQuote: number;
+        /** The deal's own `profit.total`, in its profit currency (see `tradeProfitFace`). */
+        native?: number;
       }
     | undefined;
   funding?:
@@ -178,6 +196,8 @@ export type TransformedTrade = DealPositionValue & {
     quote: number;
   };
   closeTrigger?: string;
+  /** `deal.flags` — e.g. `closedExternally` / `profitUnknown`. */
+  flags?: string[] | undefined;
   closePrice?: number;
   gridProfit?: number;
   gridProfitUsd?: number;
@@ -368,6 +388,7 @@ export const transformDealToTrade = (
     exchange: deal.exchange || '',
     exchangeUUID: deal.exchangeUUID || '',
     botName: bot?.name || '',
+    editedSettings: editedSettingsOf(deal.settings),
     botId: resolvedBotId,
     pair:
       deal.symbol?.symbol ||
@@ -391,9 +412,20 @@ export const transformDealToTrade = (
     profit: {
       total: ('pureBase' in profit ? profit.pureBase : 0) || 0,
       totalUsd: profit.totalUsd || 0,
+      native: profit.total || 0,
       pureBase: ('pureBase' in profit ? profit.pureBase : 0) || 0,
       pureQuote: ('pureQuote' in profit ? profit.pureQuote : 0) || 0,
     },
+    ...(() => {
+      const face = tradeProfitFace({
+        symbol: deal.symbol,
+        settings:
+          (deal.settings as { profitCurrency?: string; coinm?: boolean }) ??
+          (bot?.settings as { profitCurrency?: string; coinm?: boolean }),
+        profit: { native: profit.total },
+      });
+      return face ? { profitAsset: face.asset } : {};
+    })(),
     ...(deal.funding && { funding: deal.funding }),
     avgPrice: deal.avgPrice || 0,
     futures: !!futures,
@@ -485,6 +517,7 @@ export const transformDealToTrade = (
     initialBalances: deal.initialBalances,
     currentBalances: deal.currentBalances,
     closeTrigger: deal.closeTrigger,
+    flags: deal.flags,
     startBlocked: deal.startBlocked,
     closePrice: deal.lastPrice,
     gridProfit: deal.profit?.gridProfit,

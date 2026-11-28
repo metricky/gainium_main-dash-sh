@@ -63,18 +63,16 @@ const DrawerBotSettings: React.FC<DrawerBotSettingsProps> = ({
     navigate(editPath);
   };
 
-  // DrawerSection (a headerless WidgetWrapper) is what carries the "Enter
-  // fullscreen" control; without it this tab had no route into full-screen at
-  // all. Its button is a sibling of the wrapper's children, so it sits OUTSIDE
-  // the read-only form's disabled <fieldset> and stays clickable. `bare` keeps
-  // the title off the tab body (the tab bar right above already says
-  // "Settings") while still naming the widget in the full-screen view.
+  // `bare` keeps the title off the tab body (the tab bar right above already
+  // says "Settings"). With `fill` the wrapper's own scroller is the one the
+  // form scrolls in, so the sticky section nav sticks to it.
   return (
     <DrawerSection
       widgetId={widgetId}
       widgetType="drawer-bot-settings"
       title="Settings"
       bare
+      fill
     >
       <ReadOnlyBotForm
         bot={bot as unknown as DCABot | ComboBot | Bot}

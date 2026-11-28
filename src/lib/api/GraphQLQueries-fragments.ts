@@ -335,6 +335,7 @@ pair
                  action
                  section
                  join
+                 dcaLevel
                 }
                 indicators {
                     type
@@ -344,6 +345,8 @@ pair
                     indicatorValue2
                     indicatorCondition
                     groupId
+                    dcaLevel
+                    hideOnChart
                     indicatorInterval
                     signal
                     checkLevel
@@ -459,6 +462,10 @@ xOscillator2voShort
   sqzKCMult
   sqzSignal
   sqzMomentum
+  obvMaType
+  obvMaLength
+  cmfLength
+  chopLength
   divPivotLeft
   divPivotRight
   divRangeLower
@@ -537,6 +544,10 @@ comboSmartGridsCount
                 minTp
                 closeDealType
                 closeOrderType
+                entryExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
+                dcaExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
+                tpExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
+                slExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
                 terminalDealType
                 useMultiTp
                 multiTp {
@@ -679,6 +690,7 @@ pair
                  action
                  section
                  join
+                 dcaLevel
                 }
                 indicators {
                     type
@@ -689,6 +701,8 @@ pair
                     indicatorCondition
                     indicatorInterval
                     groupId
+                    dcaLevel
+                    hideOnChart
                     signal
                     checkLevel
                     condition
@@ -803,6 +817,10 @@ xOscillator2voShort
   sqzKCMult
   sqzSignal
   sqzMomentum
+  obvMaType
+  obvMaLength
+  cmfLength
+  chopLength
   divPivotLeft
   divPivotRight
   divRangeLower
@@ -881,6 +899,10 @@ useCloseAfterXwin
                 minTp
                 closeDealType
                 closeOrderType
+                entryExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
+                dcaExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
+                tpExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
+                slExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
                 terminalDealType
                 useMultiTp
                 multiTp {
@@ -970,6 +992,7 @@ pairs
                  action
                  section
                  join
+                 dcaLevel
                 }
                 indicators {
                     type
@@ -980,6 +1003,8 @@ pairs
                     indicatorCondition
                     indicatorInterval
                     groupId
+                    dcaLevel
+                    hideOnChart
                     signal
                     checkLevel
                     condition
@@ -1133,6 +1158,9 @@ baseSlOn
                     minTp
                     closeDealType
                     closeOrderType
+                    dcaExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
+                    tpExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
+                    slExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
                     orderSizeType
                     useMultiSl
                     multiSl {
@@ -1151,6 +1179,7 @@ baseSlOn
                     minimumDeviation
                     avgPrice
                     changed
+                    changedKeys
                     orderSizePercQty
                     step
                     dealCloseConditionSL
@@ -1376,6 +1405,9 @@ baseSlOn
                     minTp
                     closeDealType
                     closeOrderType
+                    dcaExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
+                    tpExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
+                    slExecution { mode repriceSec maxChasePerc timeoutSec slices pace sliceIntervalSec sliceMode floorPerc onFloor }
                     orderSizeType
                     useMultiSl
                     multiSl {
@@ -1393,6 +1425,7 @@ baseSlOn
                     stepScale
                     avgPrice
                     changed
+                    changedKeys
                     orderSizePercQty
                     step
                     dealCloseConditionSL
@@ -2120,6 +2153,17 @@ const dcaMultiBotFragment = `
 
 `;
 
+// Hyperliquid API-wallet expiry. Only the cloud backend reads it (the sync is
+// a cloud cron job), and an older self-hosted backend would reject the field.
+const HL_AGENT_SELECTION = IS_CLOUD
+  ? `hlAgent {
+  address
+  state
+  expiresAt
+  checkedAt
+}`
+  : '';
+
 const exchangeFragment = `
 key
 provider
@@ -2139,6 +2183,7 @@ waitingForConfirmation
 affiliate
 subaccount
 rotationRequired
+${HL_AGENT_SELECTION}
 `;
 
 const shortExchangeFragment = `

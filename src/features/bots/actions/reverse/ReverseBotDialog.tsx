@@ -1,8 +1,8 @@
 import { AlertTriangle, ArrowRight, ArrowUpDown } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { InlineError } from '@/components/ui/inline-error';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -14,6 +14,7 @@ import {
 import { InfoIcon, Tooltip } from '@/components/ui/tooltip';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
+import { sizeUnit } from '@/utils/bots/dca/order-size-unit';
 import { formatCurrency } from '@/utils/formatters';
 
 import {
@@ -60,27 +61,6 @@ const fmtNum = (v: number) =>
   v >= 1000
     ? v.toLocaleString('en-US', { maximumFractionDigits: 2 })
     : v.toLocaleString('en-US', { maximumSignificantDigits: 6 });
-
-function sizeUnit(
-  type: string | null,
-  quote?: string,
-  base?: string
-): string {
-  switch (type) {
-    case 'base':
-      return base ? ` ${base}` : '';
-    case 'quote':
-      return quote ? ` ${quote}` : '';
-    case 'usd':
-      return ' USD';
-    case 'percTotal':
-      return '% of total';
-    case 'percFree':
-      return '% of free';
-    default:
-      return '';
-  }
-}
 
 const Row: React.FC<{ label: string; tooltip?: string; children: React.ReactNode }> = ({
   label,
@@ -227,15 +207,11 @@ export const ReverseBotDialog: React.FC<ReverseBotDialogProps> = ({
         )}
 
         {preview.isError && (
-          <Alert variant="destructive">
-            <AlertDescription>{reverseErrorMessage(preview.error)}</AlertDescription>
-          </Alert>
+          <InlineError message={reverseErrorMessage(preview.error)} />
         )}
 
         {p?.refusal && (
-          <Alert variant="destructive">
-            <AlertDescription>{p.refusal}</AlertDescription>
-          </Alert>
+          <InlineError message={p.refusal} />
         )}
 
         {p && !p.refusal && nb && (
@@ -370,9 +346,7 @@ export const ReverseBotDialog: React.FC<ReverseBotDialogProps> = ({
         )}
 
         {failure && (
-          <Alert variant="destructive">
-            <AlertDescription>{failure}</AlertDescription>
-          </Alert>
+          <InlineError message={failure} />
         )}
 
         <DialogFooter className="flex-col gap-sm sm:flex-row sm:items-center">

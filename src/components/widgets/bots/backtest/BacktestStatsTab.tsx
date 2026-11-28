@@ -7,6 +7,15 @@ import {
 } from '@/components/widgets/bots/statsPrimitives';
 import type { DCABacktestingResultHistory } from '@/types';
 import {
+  resolveUsageSign,
+  type BotStatsSourceBot,
+} from '@/components/widgets/bots/stats/botStatsViewModel';
+import {
+  describeBacktestDca,
+  describeBacktestSl,
+  describeBacktestTp,
+} from '@/utils/backtest/settings-summary';
+import {
   Activity,
   Percent,
   Target,
@@ -121,17 +130,21 @@ export const BacktestStatsTab: React.FC<BacktestStatsTabProps> = ({
     return settings.profitCurrency === 'base' ? baseAsset : quoteAsset;
   })();
 
-  // Calculate DCA settings description
-  const dcaDescription = resolvedSettings?.useDca
-    ? `DCA max/grid's ${resolvedSettings?.ordersCount || 5} orders each ${resolvedSettings?.orderSize || '0.0005'} ${profitSign || quoteAsset || 'BTC'} step ${resolvedSettings?.step || '5'}% levels`
-    : 'DCA not used';
+  // DCA usage is measured in the currency the orders are paid in, which is
+  // not the profit currency on a spot bot (a long spends quote, a short base).
+  const usageSign = resolveUsageSign({
+    settings: resolvedSettings as BotStatsSourceBot['settings'],
+    baseAsset,
+    quoteAsset,
+  });
 
-  const tpDescription = resolvedSettings?.useTp
-    ? `TP ${resolvedSettings?.tpPerc || '0'}%`
-    : 'Not use TP';
-  const slDescription = resolvedSettings?.useSl
-    ? `SL ${resolvedSettings?.slPerc || '0'}%`
-    : 'Not use SL';
+  const dcaDescription = describeBacktestDca(
+    resolvedSettings,
+    quoteAsset,
+    baseAsset
+  );
+  const tpDescription = describeBacktestTp(resolvedSettings);
+  const slDescription = describeBacktestSl(resolvedSettings);
 
   // Format testing period
   const testingPeriodFrom = duration?.firstDataTime
@@ -414,15 +427,15 @@ export const BacktestStatsTab: React.FC<BacktestStatsTabProps> = ({
             />
             <StatItem
               label="Max theoretical usage"
-              value={formatBase(usage?.maxTheoreticalUsage, profitSign)}
+              value={formatBase(usage?.maxTheoreticalUsage, usageSign)}
             />
             <StatItem
               label="Actual max usage"
-              value={formatBase(usage?.maxRealUsage, profitSign)}
+              value={formatBase(usage?.maxRealUsage, usageSign)}
             />
             <StatItem
               label="Avg deal usage"
-              value={formatBase(usage?.avgRealUsage, profitSign)}
+              value={formatBase(usage?.avgRealUsage, usageSign)}
             />
             <StatItem
               label="Max DCA orders trigger"

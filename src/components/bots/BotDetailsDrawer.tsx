@@ -14,11 +14,19 @@ import {
 } from '@/types';
 /* import type { DrawerBot } from '@/types/bots/drawer'; */
 import { formatOrderForDisplay, useBotOrders } from '@/hooks/useBotOrders';
+import { useDealOrders } from '@/hooks/useDealOrders';
+import { splitDealOrders } from '@/utils/orders/viewOrder';
 import { useDealsWithLivePnl } from '@/hooks/useLiveDealPnl';
 import { indicatorStore } from '@/stores/indicatorStore';
+import { useIndicatorVarValues } from '@/hooks/bots/global-variables/useIndicatorVarValues';
 import { chartIndicatorsContextFromSettings } from '@/utils/indicators/chartIndicatorUtils';
 import { useDealStore } from '@/stores/live/dealStore';
 import { useDealSmartOrders } from '@/hooks/bots/dca/useDealSmartOrders';
+import { useDealHeldOrders } from '@/hooks/bots/dca/useDealHeldOrders';
+import {
+  dealCompletedOrdersToTransactions,
+  dealHeldOrdersToChartLines,
+} from '@/utils/bots/dca/deal-chart-orders';
 import { useUserFees } from '@/hooks/useUserFeesService';
 import { buildDealExitLines } from '@/utils/bots/dca/deal-exit-lines';
 import type { ViewOrder } from '@/types/bots';
@@ -53,6 +61,8 @@ import React, {
 } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { TradeDetailContent } from '../../components/trades/TradeDetailContent';
+import { DealDetailActions } from '@/features/deals/detail/DealDetailActions';
+import { useDealDetailView } from '@/features/deals/detail/useDealDetailView';
 import { ShareBotDialog } from '../../features/bots/shared/runtime/dialogs/ShareBotDialog';
 import { useBotViewTracking } from '../../hooks/useBotAnalytics';
 import { useBotActions } from '../../hooks/useBotActions';
@@ -265,6 +275,19 @@ const mapDrawerBotTypeToBotType = (type: BotTypesEnum): BotType => {
 };
 
 const statusNew = { status: 'NEW', autoPaginate: true };
+
+/** Stands in for the deal view's row while no deal is open (hooks run anyway). */
+const NO_TRADE: TradeDetails = {
+  id: '',
+  type: 'DCA',
+  symbol: '',
+  strategy: '',
+  status: '',
+  exchange: '',
+  currentBalance: { base: 0, quote: 0 },
+  usage: { current: { base: 0, quote: 0 } },
+  levels: { complete: 0, all: 0 },
+};
 const statusFilled = { status: 'FILLED', autoPaginate: true };
 type BuiltInBotTab =
   | 'deals'
@@ -457,6 +480,13 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
           : validTabs[0],
       [tabParam, validTabs]
     );
+    // The single-bot deals table fills the tab and scrolls itself. Hedge
+    // deals render through OpenOrdersWidget, which lays out at its own height.
+    const dealsFillHeight = activeTab === 'deals' && !isHedge;
+    // The read-only settings form scrolls inside its widget wrapper, so its
+    // sticky section nav needs that wrapper to be the bounded scroller. The
+    // hedge tab stacks a leg switch and several cards and keeps body scroll.
+    const settingsFillHeight = activeTab === 'settings' && !isHedge;
 
     // Tabs component will handle URL syncing via paramKey="tab"
     const handleTabChange = useCallback((_tab: string) => {
@@ -1123,6 +1153,57 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
       selectedTrade?.id ? (s.deals[bot._id]?.[selectedTrade.id] ?? null) : null
     );
 
+    // The deal view shared with the standalone deal drawer: figures from the
+    // live deal, the action bar with inline forms, and the chart price picker.
+    const dealView = useDealDetailView({
+      trade: selectedTrade ?? NO_TRADE,
+      rawDeal: rawDeal as DCADeals | null,
+      onEdit: rawDeal
+        ? () => handleEditDeal([rawDeal as DCADeals])
+        : undefined,
+    });
+    // The chart panel below is memoized; it takes only the picker's own
+    // (stable) values, not the whole view, which is new on every render.
+    const {
+      lines: dealDraftLines,
+      isActive: dealPickerActive,
+      onPick: onDealPricePick,
+    } = dealView.picker;
+
+    // The open deal's own orders. The bot-level pool above stops at its 2×500
+    // newest orders, so on a busy bot an older deal's base order and early DCA
+    // levels are not in it. `useDealOrders` fetches the whole deal and merges it
+    // into the order store, so socket fills keep arriving. A hedge deal belongs
+    // to its leg's bot, hence `selectedTrade.botId`.
+    const selectedDealId = !isGrid && selectedTrade ? selectedTrade.id : '';
+    const {
+      orders: selectedDealRawOrders,
+      isLoading: dealOrdersLoading,
+    } = useDealOrders(
+      selectedDealId ? (selectedTrade?.botId ?? bot._id) : '',
+      selectedDealId,
+      type === BotTypesEnum.combo || type === BotTypesEnum.hedgeCombo
+        ? BotTypesEnum.combo
+        : BotTypesEnum.dca
+    );
+    const selectedDealOrders = useMemo(
+      () =>
+        selectedDealId
+          ? splitDealOrders(selectedDealRawOrders, bot.exchange, rawDeal)
+          : { pendingOrders, completedOrders },
+      [
+        selectedDealId,
+        selectedDealRawOrders,
+        bot.exchange,
+        rawDeal,
+        pendingOrders,
+        completedOrders,
+      ]
+    );
+    const selectedDealOrdersLoading = selectedDealId
+      ? dealOrdersLoading
+      : isLoadingOrders;
+
     // Auto-select the most recent deal so TP/SL lines show on chart immediately
     const hasAutoSelectedDeal = useRef(false);
     // Re-arm for the next bot before the effect below runs, so switching bots
@@ -1262,6 +1343,16 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
       [bot.settings, chartRawDeal]
     );
 
+    // Orders the exchange refuses this far from the price, drawn grey where
+    // they will rest once the price is near.
+    const chartHeldOrders = useDealHeldOrders({
+      botId: chartTrade?.botId ?? selectedTrade?.botId ?? bot._id,
+      dealId: isGrid ? '' : chartDealId,
+      isCombo: type === BotTypesEnum.combo || type === BotTypesEnum.hedgeCombo,
+      liveHeld: chartRawDeal?.heldOrders,
+      enabled: !isGrid && chartRawDeal?.status === 'open',
+    });
+
     const chartDealOrders = useMemo(() => {
       if (isGrid || !chartDealId) {
         return { pending: [] as typeof pendingOrders, completed: [] as typeof completedOrders };
@@ -1354,27 +1445,37 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
                   false
                 ), // false = not real order for display
           })),
+        ...dealHeldOrdersToChartLines(
+          isGrid || chartRawDeal?.status !== 'open' ? null : chartHeldOrders,
+          chartDealOrders.pending,
+          StrategyEnum.long,
+          chartRawDeal?.symbol?.symbol ?? ''
+        ),
         ...dealProjectedOrders,
         ...dealExitLines,
       ],
-      [pendingOrders, chartDealId, isGrid, dealProjectedOrders, dealExitLines]
+      [
+        pendingOrders,
+        chartDealId,
+        isGrid,
+        dealProjectedOrders,
+        dealExitLines,
+        chartHeldOrders,
+        chartDealOrders.pending,
+        chartRawDeal?.status,
+        chartRawDeal?.symbol?.symbol,
+      ]
     );
 
     const chartTransactions = useMemo(
       () =>
-        [...completedOrders]
-          .filter((o) => {
+        dealCompletedOrdersToTransactions(
+          completedOrders.filter((o) => {
             // Grid bots don't have deals — show all transactions on the chart
             if (isGrid) return true;
             return o.dealId === chartDealId;
           })
-          .map((o) => ({
-            price: +o.price,
-            side:
-              o.side === 'buy' ? BotOrderSideEnum.buy : BotOrderSideEnum.sell,
-            id: o.id,
-            time: o.time,
-          })),
+        ),
       [completedOrders, chartDealId, isGrid]
     );
 
@@ -1443,12 +1544,21 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
       chartAvgPrices,
     ]);
 
+    // Draw what the engine evaluates: fields bound to a global variable carry
+    // the variable's value, not the literal saved on the bot.
+    const withIndicatorVarValues = useIndicatorVarValues(
+      isGrid
+        ? null
+        : ((bot as { vars?: BotVars | null } | undefined)?.vars ?? null)
+    );
     useEffect(() => {
       if (isGrid) {
         return;
       }
-      indicatorStore.setIndicators((bot as DCABot).settings.indicators);
-    }, [isGrid, bot]);
+      indicatorStore.setIndicators(
+        ((bot as DCABot).settings.indicators ?? []).map(withIndicatorVarValues)
+      );
+    }, [isGrid, bot, withIndicatorVarValues]);
 
     useEffect(() => {
       if (bot?.type === BotTypesEnum.grid) {
@@ -1473,6 +1583,13 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
               overrideSymbol={dealSymbol}
               liquidationContext={chartLiquidationContext}
               chartRef={chartWidgetRef}
+              extraOrderLines={dealDraftLines}
+            />
+            {/* Same, for a limit price in the deal view's action forms. */}
+            <TVChartPicker
+              chartRef={chartWidgetRef}
+              isActive={dealPickerActive}
+              onPick={onDealPricePick}
             />
             {/* Makes the TP/SL bullseyes in the Edit Deal form resolve a click
                 on THIS chart to a price. Only armed while a picker is active,
@@ -1491,6 +1608,9 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
         dealSymbol,
         chartLiquidationContext,
         activePickerField,
+        dealDraftLines,
+        dealPickerActive,
+        onDealPricePick,
         handleChartPick,
         onPickerActiveChanged,
       ]
@@ -1682,8 +1802,10 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
               </DetailDrawerHeader>
 
               <DetailDrawerBody
-                className="px-4 py-5 sm:px-6 sm:py-6"
+                className="px-4 py-3 sm:px-6 sm:py-6"
                 fill={
+                  dealsFillHeight ||
+                  settingsFillHeight ||
                   !!extensionTabs.find((tab) => tab.key === activeTab)
                     ?.fillHeight
                 }
@@ -1698,7 +1820,15 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
                 )}
                 <TabsContent
                   value="deals"
-                  className="mt-0 flex-1 overflow-hidden"
+                  className={cn(
+                    'mt-0 flex-1 overflow-hidden',
+                    // The table fills the body and scrolls itself, header and
+                    // pagination always on screen — like the bot list pages.
+                    // No bottom-nav spacer: on mobile the drawer covers the
+                    // nav and ends in its own action footer.
+                    dealsFillHeight &&
+                      'flex min-h-0 flex-col data-[state=inactive]:hidden'
+                  )}
                 >
                   <motion.div
                     key="deals-tab"
@@ -1706,7 +1836,9 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
                     transition={{ duration: 0.2 }}
-                    className="h-full"
+                    className={
+                      dealsFillHeight ? 'flex min-h-0 flex-1 flex-col' : 'h-full'
+                    }
                   >
                     {/* Deals widget — hedge shows both legs' deals combined
                         via the dedicated hedge query; non-hedge uses the
@@ -1739,6 +1871,7 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
                       />
                     ) : (
                       <DrawerWidgetRenderer
+                        fill
                         botId={bot._id}
                         bot={bot}
                         privacyMode={privacyMode}
@@ -1954,14 +2087,24 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
                   </motion.div>
                 </TabsContent>
 
-                <TabsContent value="settings" className="mt-0">
+                <TabsContent
+                  value="settings"
+                  className={cn(
+                    'mt-0',
+                    settingsFillHeight &&
+                      'flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden'
+                  )}
+                >
                   <motion.div
                     key="settings-tab"
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
                     transition={{ duration: 0.2 }}
-                    className="-mt-5 sm:-mt-6"
+                    className={cn(
+                      '-mt-5 sm:-mt-6',
+                      settingsFillHeight && 'flex min-h-0 flex-1 flex-col'
+                    )}
                   >
                     {/* Bot Settings — the ONE hedge tab with a sub-switch:
                         Hedge (shared TP/SL) / Long / Short, mirroring the new
@@ -2015,6 +2158,7 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
                       })()
                     ) : (
                       <DrawerWidgetRenderer
+                        fill
                         botId={bot._id}
                         bot={bot}
                         privacyMode={privacyMode}
@@ -2256,11 +2400,12 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
                       transition={{ duration: 0.2 }}
                       className="space-y-5"
                     >
+                      <DealDetailActions view={dealView} chartBeside={false} />
                       <TradeDetailContent
-                        trade={selectedTrade}
-                        completedOrders={completedOrders}
-                        pendingOrders={pendingOrders}
-                        isLoadingOrders={isLoadingOrders}
+                        trade={dealView.displayTrade}
+                        completedOrders={selectedDealOrders.completedOrders}
+                        pendingOrders={selectedDealOrders.pendingOrders}
+                        isLoadingOrders={selectedDealOrdersLoading}
                         chartOrders={chartOrders}
                         chartTransactions={chartTransactions}
                         {...(rawDeal?.pendingAddFunds && {
@@ -2302,11 +2447,15 @@ const BotDetailsDrawerInner: React.FC<BotDetailsDrawerProps> = React.memo(
                       transition={{ duration: 0.2 }}
                       className="space-y-5"
                     >
+                      <DealDetailActions
+                        view={dealView}
+                        chartBeside={!isLeftPanelCollapsed}
+                      />
                       <TradeDetailContent
-                        trade={selectedTrade}
-                        completedOrders={completedOrders}
-                        pendingOrders={pendingOrders}
-                        isLoadingOrders={isLoadingOrders}
+                        trade={dealView.displayTrade}
+                        completedOrders={selectedDealOrders.completedOrders}
+                        pendingOrders={selectedDealOrders.pendingOrders}
+                        isLoadingOrders={selectedDealOrdersLoading}
                         chartOrders={chartOrders}
                         chartTransactions={chartTransactions}
                         {...(rawDeal?.pendingAddFunds && {

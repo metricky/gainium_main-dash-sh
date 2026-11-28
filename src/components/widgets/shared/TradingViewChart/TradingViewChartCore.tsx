@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { useTradingViewAutoSave } from '@/hooks/useTradingViewAutoSave';
 import { logger } from '@/lib/loggerInstance';
 import { getCSSVar } from '@/lib/utils/chart';
+import { useChartFillMarkerStore } from '@/stores/chartFillMarkerStore';
 import {
   BotOrderSideEnum,
   IndicatorEnum,
@@ -18,13 +19,24 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
+  useState,
 } from 'react';
 import { addTradingViewIndicator, clearCustomIndicators } from './indicators';
 import { createOrderLine } from './orderLines';
 import {
   addTransactionInternal,
   clearTransactionsInternal,
+  FILL_MARKER_DEFAULT_PX,
+  fillMarkerSize,
+  fillTooltip,
+  fillUnderCrosshair,
+  isPointFill,
+  type DrawnFill,
+  mergeFills,
+  typicalFillNotional,
+  withFillValue,
   normalizeTimeToSeconds,
 } from './transactions';
 import type {
@@ -38,6 +50,13 @@ import type {
   TransactionExtended,
 } from './types';
 import { useInitializeWidget } from './useInitializeWidget';
+
+type CrossHair = {
+  time: number;
+  price: number;
+  offsetX?: number;
+  offsetY?: number;
+};
 
 // The slice of TradingView's ITimeScaleApi the Session view restore uses.
 interface ChartTimeScale {
@@ -292,6 +311,20 @@ export const TradingViewChartCore = forwardRef<
     } | null>(null);
     const positionEntityRef = useRef<unknown | null>(null);
     const currentIntervalRef = useRef<string>(initialInterval);
+    // Buy/sell icon rings sized by order value (on) or all one size (off).
+    const sizeFillsByValue = useChartFillMarkerStore((s) => s.sizeByValue);
+    const toggleSizeFillsByValue = useChartFillMarkerStore(
+      (s) => s.toggleSizeByValue
+    );
+    const sizeFillsByValueRef = useRef(sizeFillsByValue);
+    sizeFillsByValueRef.current = sizeFillsByValue;
+    // Fill markers as last drawn, and the one the crosshair is over.
+    const drawnFillsRef = useRef<DrawnFill[]>([]);
+    const [fillHover, setFillHover] = useState<{
+      x: number;
+      y: number;
+      text: string;
+    } | null>(null);
     const toolbarDropdownHandleRef = useRef<TradingViewDropdownHandle | null>(
       null
     );
@@ -694,6 +727,8 @@ export const TradingViewChartCore = forwardRef<
         const widget = widgetRef.current as ExtendedWidget | null;
         // Remove the shapes plotted on the previous pass before re-filtering.
         clearTransactionsInternal(widget, true, transactionEntitiesRef.current);
+        drawnFillsRef.current = [];
+        setFillHover(null);
         if (!widget) return;
 
         const resolvedRange =
@@ -717,7 +752,12 @@ export const TradingViewChartCore = forwardRef<
         };
 
         const cache = transactionsCacheRef.current;
-        let visible = resolvedRange ? cache.filter(inRange) : cache.slice();
+        let visible = (
+          resolvedRange ? cache.filter(inRange) : cache.slice()
+        ).map(withFillValue);
+        // Sizes are measured against the typical (median) fill of the whole
+        // set, not just the viewport, so a marker keeps its size on pan.
+        const referenceNotional = typicalFillNotional(cache);
 
         // Collapse to one marker per (side, price level, bar) — the legacy
         // main-dash rule (TVChartContainer.addTransactions keyed by bar-index +
@@ -744,7 +784,8 @@ export const TradingViewChartCore = forwardRef<
               ? tr.entryTime / 1000
               : normalizeTimeToSeconds(Number(tr.time));
           const barIndex = Math.floor(seconds / barSeconds);
-          perBarLevel.set(`${sideKey}-${barIndex}-${level}`, tr);
+          const key = `${sideKey}-${barIndex}-${level}`;
+          perBarLevel.set(key, mergeFills(perBarLevel.get(key), tr));
         }
         visible = [...perBarLevel.values()];
 
@@ -817,12 +858,26 @@ export const TradingViewChartCore = forwardRef<
             const cellKey = `${sideKey}-${Math.floor(seconds / tCell)}-${Math.floor(
               (Number.isFinite(level) ? level : 0) / pCell
             )}`;
-            cells.set(cellKey, tr);
+            cells.set(cellKey, mergeFills(cells.get(cellKey), tr));
           }
           visible = [...cells.values()];
         }
 
-        visible.forEach((t) => {
+        visible.forEach((tr) => {
+          const t: TransactionExtended = {
+            ...tr,
+            markerSize: sizeFillsByValueRef.current
+              ? fillMarkerSize(tr.notional, referenceNotional)
+              : FILL_MARKER_DEFAULT_PX,
+          };
+          if (isPointFill(t)) {
+            drawnFillsRef.current.push({
+              seconds: normalizeTimeToSeconds(Number(t.time)),
+              price: Number(t.price),
+              size: t.markerSize ?? 20,
+              text: fillTooltip(t),
+            });
+          }
           addTransactionInternal(widget, true, t, (id, entities) =>
             transactionEntitiesRef.current.set(id, entities)
           );
@@ -1104,6 +1159,96 @@ export const TradingViewChartCore = forwardRef<
       layoutChangeCallbackRef.current = handleLayoutChangeInternal;
     }, [handleLayoutChangeInternal]);
 
+    // Hover text for fill markers. TradingView's drawing shapes have no hover
+    // text of their own, so the crosshair position is matched to the drawn
+    // markers here and the text is shown next to it.
+    useEffect(() => {
+      if (!isChartReady) return;
+      const chart = getActiveChart() as
+        | (ChartInstance & {
+            crossHairMoved?: () => {
+              subscribe: (
+                thisArg: null,
+                cb: (p: CrossHair) => void
+              ) => void;
+              unsubscribe: (thisArg: null, cb: (p: CrossHair) => void) => void;
+            };
+            getVisiblePriceRange?: () => { from?: number; to?: number } | null;
+            getVisibleRange?: () => { from?: number; to?: number } | null;
+          })
+        | null;
+      const delegate = chart?.crossHairMoved?.();
+      if (!chart || !delegate) return;
+      const onMove = (p: CrossHair) => {
+        const fills = drawnFillsRef.current;
+        const x = p.offsetX;
+        const y = p.offsetY;
+        if (
+          !fills.length ||
+          x == null ||
+          y == null ||
+          !Number.isFinite(p.time) ||
+          !Number.isFinite(p.price)
+        ) {
+          setFillHover(null);
+          return;
+        }
+        let pricePerPx = 0;
+        let secondsPerPx = 0;
+        try {
+          const container = chartContainerRef.current;
+          // The price pane is the container less the time axis (~30px) and
+          // the price axis (~60px).
+          const paneHeight = Math.max(1, (container?.clientHeight ?? 600) - 30);
+          const paneWidth = Math.max(1, (container?.clientWidth ?? 1200) - 60);
+          const prices = chart.getVisiblePriceRange?.();
+          if (prices?.from != null && prices?.to != null) {
+            pricePerPx = Math.abs(prices.to - prices.from) / paneHeight;
+          }
+          const times = chart.getVisibleRange?.();
+          if (times?.from != null && times?.to != null) {
+            secondsPerPx = Math.abs(times.to - times.from) / paneWidth;
+          }
+        } catch {
+          /* no hover without a scale */
+        }
+        const barSeconds = Math.max(
+          1,
+          intervalToSeconds(currentIntervalRef.current)
+        );
+        const hit = fillUnderCrosshair(
+          fills,
+          p.time,
+          p.price,
+          barSeconds,
+          pricePerPx,
+          secondsPerPx
+        );
+        setFillHover((prev) =>
+          hit
+            ? prev?.text === hit.text && prev.x === x
+              ? prev
+              : { x, y, text: hit.text }
+            : prev
+              ? null
+              : prev
+        );
+      };
+      try {
+        delegate.subscribe(null, onMove);
+      } catch {
+        return;
+      }
+      return () => {
+        try {
+          delegate.unsubscribe(null, onMove);
+        } catch {
+          /* widget already gone */
+        }
+        setFillHover(null);
+      };
+    }, [isChartReady, getActiveChart]);
+
     // A (re)built widget starts with nothing on it: forget the entities that
     // belonged to the previous one and draw everything from the caches.
     useEffect(() => {
@@ -1267,22 +1412,36 @@ export const TradingViewChartCore = forwardRef<
       [detachToolbarDropdown, widgetRef]
     );
 
+    // Every chart's "Chart" menu carries the icon-size switch, after the
+    // caller's own items (bot charts add their show/hide toggles).
+    const chartMenu = useMemo<TradingViewToolbarDropdownConfig>(
+      () => ({
+        title: toolbarDropdown?.title ?? 'Chart',
+        tooltip: toolbarDropdown?.tooltip ?? 'Chart display options',
+        useTradingViewStyle: toolbarDropdown?.useTradingViewStyle ?? true,
+        items: [
+          ...(toolbarDropdown?.items ?? []),
+          {
+            // Same checkbox style as the bot charts' display options.
+            title: `${sizeFillsByValue ? '[✓]' : '[  ]'} Icon size by order value`,
+            onSelect: toggleSizeFillsByValue,
+          },
+        ],
+      }),
+      [sizeFillsByValue, toggleSizeFillsByValue, toolbarDropdown]
+    );
+
     useEffect(() => {
       if (!isChartReady) {
         return;
       }
-      void attachToolbarDropdown(toolbarDropdown);
-      return () => {
-        if (!toolbarDropdown) {
-          detachToolbarDropdown();
-        }
-      };
-    }, [
-      attachToolbarDropdown,
-      detachToolbarDropdown,
-      isChartReady,
-      toolbarDropdown,
-    ]);
+      void attachToolbarDropdown(chartMenu);
+    }, [attachToolbarDropdown, chartMenu, isChartReady]);
+
+    // Redraw the icons when the size switch flips.
+    useEffect(() => {
+      if (isChartReady) requestOverlays(['transactions']);
+    }, [isChartReady, requestOverlays, sizeFillsByValue]);
 
     useEffect(() => {
       const orderEntities = orderDrawingEntitiesRef.current;
@@ -2100,6 +2259,23 @@ export const TradingViewChartCore = forwardRef<
             flexDirection: 'column',
           }}
         />
+        {fillHover && (
+          <div
+            className="pointer-events-none absolute z-20 whitespace-nowrap rounded border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow"
+            style={{
+              left: fillHover.x,
+              top: fillHover.y,
+              // Opens toward the chart's middle so it never runs off an edge.
+              transform: `translate(${
+                fillHover.x > (chartContainerRef.current?.clientWidth ?? 0) / 2
+                  ? 'calc(-100% - 14px)'
+                  : '14px'
+              }, 14px)`,
+            }}
+          >
+            {fillHover.text}
+          </div>
+        )}
       </div>
     );
   }

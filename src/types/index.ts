@@ -8,6 +8,7 @@ import type {
 } from 'public/static/charting_library/charting_library';
 import { type ReactElement } from 'react';
 import { ExchangeEnum } from './exchange.types';
+import type { OrderExecution } from './orderExecution';
 
 export const indicatorsLimit = 20;
 export { ExchangeEnum, TradeTypeEnum } from './exchange.types';
@@ -897,6 +898,16 @@ export type DCABacktestingResult = {
   symbolStats?: SymbolStats[];
   periodicStats?: PeriodicStats[];
   messages?: string[];
+  /** Hard-budget run only (`enforceBalances`): the budget and what it refused. */
+  budgetLimit?: {
+    asset: string;
+    budget: number;
+    dealsSkipped: number;
+    /** distinct DCA orders (deal + level) */
+    dcaRefused: number;
+    /** every refusal, retries included */
+    dcaRefusedAttempts: number;
+  };
 };
 
 export type DCABacktestingResultShort = Omit<DCABacktestingResult, 'deals'> & {
@@ -1097,6 +1108,8 @@ export enum EdgeBacktestEnum {
 export type DCABacktestingInput = BacktestingInput<DCABotSettings> & {
   edge?: EdgeBacktestEnum;
   previousData?: DCABacktestingResult;
+  /** Treat `balances` as a hard budget (spot DCA only). */
+  enforceBalances?: boolean;
 };
 
 //TODO: install github:Gainium/backtester
@@ -1555,6 +1568,9 @@ export enum IndicatorEnum {
   candle = 'CANDLE',
   ob = 'OB',
   sqz = 'SQZ',
+  obv = 'OBV',
+  cmf = 'CMF',
+  chop = 'CHOP',
 }
 
 export enum SessionRuleEnum {
@@ -1701,6 +1717,13 @@ export type SettingsIndicators = {
   groupId: string;
   uuid: string;
   indicatorInterval: ExchangeIntervals;
+  /** Keep this indicator off the chart; it still trades. */
+  hideOnChart?: boolean;
+  /**
+   * DCA level this start-DCA condition belongs to. Unset = the indicator is
+   * a level of its own (bots saved before per-level groups).
+   */
+  dcaLevel?: string;
   signal?: TradingviewAnalysisSignalEnum;
   condition?: TradingviewAnalysisConditionEnum;
   rsiValue?: rsiValueEnum;
@@ -1896,6 +1919,17 @@ export type SettingsIndicators = {
   /** Squeeze Momentum: the momentum required (default positive). */
   sqzMomentum?: SqzMomentumEnum;
   /**
+   * On-Balance Volume: the moving average the OBV line is compared with
+   * (default sma; not vwma, price or mcginley).
+   */
+  obvMaType?: MAEnum;
+  /** On-Balance Volume: length of that average, 1..1000 (default 20). */
+  obvMaLength?: number;
+  /** Chaikin Money Flow: length, 1..1000 (default 20). */
+  cmfLength?: number;
+  /** Choppiness Index: length, 2..1000 (default 14). */
+  chopLength?: number;
+  /**
    * Divergence: pivot bars left / right and the bars between two pivots.
    * Unset = the defaults 3 / 1 / 1 / 60, and nothing is stored.
    */
@@ -2087,6 +2121,8 @@ export type SettingsIndicatorGroup = {
    * the bot-level logic (startDealLogic, stopDealLogic, ...).
    */
   join?: IndicatorsLogicEnum;
+  /** Start-DCA groups only: the DCA level whose conditions this group holds. */
+  dcaLevel?: string;
 };
 
 export interface DCABotSettings extends BaseSettings {
@@ -2277,6 +2313,14 @@ export interface DCABotSettings extends BaseSettings {
   botActualStart?: BotStartTypeEnum | undefined;
   useNoOverlapDeals?: boolean;
   closeOrderType?: OrderTypeEnum;
+  /** How the take profit executes. null = derived from the legacy fields. */
+  /** How the base order executes. null = derived from the legacy fields. */
+  entryExecution?: OrderExecution | null;
+  /** How DCA orders execute. null = derived from the legacy fields. */
+  dcaExecution?: OrderExecution | null;
+  tpExecution?: OrderExecution | null;
+  /** How the stop loss executes. null = derived from the legacy fields. */
+  slExecution?: OrderExecution | null;
   rrSlType?: RRSlTypeEnum;
   rrSlFixedValue?: string;
 }
@@ -3508,6 +3552,15 @@ export enum BotTypesEnum {
   terminal = 'terminal',
 }
 
+export type DealHeldOrder = {
+  side: string;
+  price: number;
+  qty: number;
+  typeOrder?: string | null;
+  minigridId?: string | null;
+  dcaLevel?: number | null;
+};
+
 export type DCAGrid = {
   qty: number;
   price: number;
@@ -3626,6 +3679,8 @@ export type DCADealsSettings = Pick<
 > & {
   avgPrice: number;
   changed: boolean;
+  /** Spec 250 — settings a hand edit left different from the bot's. */
+  changedKeys?: string[] | null;
   dcaIndicatorLevels?: DCAIndicatorLevel[] | null;
   orderSizePercQty?: number;
   slChangedByUser?: boolean;
@@ -3772,6 +3827,11 @@ export type DCADeals = {
   pendingReduceFunds?: (AddFundsSettings & { id: string })[];
   /** Ladder levels the bot skipped and will not place by itself. */
   missedLevels?: { level: number; price: number; qty: number }[] | null;
+  /**
+   * Orders the exchange refuses this far from the price (its price band); the
+   * bot places them once the price is near. Drawn grey on the chart.
+   */
+  heldOrders?: DealHeldOrder[] | null;
   blockOrders?: BlockOrder[];
   moveSlActivated?: boolean;
   parent?: boolean;
@@ -3859,6 +3919,11 @@ export enum DCADealFlags {
   futuresPrecision = 'futuresPrecision',
   externalSl = 'externalSl',
   externalTp = 'externalTp',
+  /** The deal's position was closed on the exchange, not by the bot. */
+  closedExternally = 'closedExternally',
+  /** Set with `closedExternally` when the exchange's fills could not price
+   * the close: the deal's stored profit is not its real result. */
+  profitUnknown = 'profitUnknown',
 }
 
 export type Sizes = {
@@ -3874,6 +3939,8 @@ export type AddFundsSettings = {
   limitPrice?: string;
   asset: OrderSizeTypeEnum;
   type?: AddFundsTypeEnum;
+  /** Add funds only: chasing limit or split (market / limit use the fields above). */
+  execution?: OrderExecution;
 };
 /**
  * A deal's pending "add funds" entry as the API returns it. `baseRemainder`
@@ -4124,7 +4191,13 @@ export type TransactionChart = {
   pnlPercent?: number;
   // Optional: precomputed Risk:Reward ratio for the trade
   // If provided, the chart will use this instead of calculating from prices
-  rrRatio?: number;  // Optional: draw as a note pin (hover shows `text`) instead of a fill icon.
+  rrRatio?: number;
+  // Optional: filled base quantity. Sizes the marker by order value
+  // (qty × price) relative to the other markers, and shows on hover.
+  qty?: number | undefined;
+  // Optional: quote asset, used only to label the hover value.
+  quoteAsset?: string | undefined;
+  // Optional: draw as a note pin (hover shows `text`) instead of a fill icon.
   note?: { text: string; color: string; active?: boolean } | undefined;
 };
 
@@ -4201,6 +4274,9 @@ export enum MAEnum {
   hma = 'hma',
   rma = 'rma',
   mcginley = 'mcginley',
+  kama = 'kama',
+  alma = 'alma',
+  lsma = 'lsma',
 }
 
 export enum TradingviewAnalysisSignalEnum {
@@ -4371,6 +4447,10 @@ export type CommonIndicatorSettings = {
   sqzKCMult?: number;
   sqzSignal?: SqzSignalEnum;
   sqzMomentum?: SqzMomentumEnum;
+  obvMaType?: MAEnum;
+  obvMaLength?: number;
+  cmfLength?: number;
+  chopLength?: number;
   divPivotLeft?: number;
   divPivotRight?: number;
   divRangeLower?: number;
@@ -4444,7 +4524,9 @@ type DivergenceOscillators =
   | IndicatorEnum.bbw
   | IndicatorEnum.vo
   | IndicatorEnum.bbpb
-  | IndicatorEnum.stoch;
+  | IndicatorEnum.stoch
+  | IndicatorEnum.obv
+  | IndicatorEnum.cmf;
 
 export enum ECDTriggerEnum {
   bearish = 'bearish',
