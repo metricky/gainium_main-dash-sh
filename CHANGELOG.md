@@ -1,5 +1,41 @@
 # Changelog
 
+## [2.140.11] - 2026-11-29
+
+### Fixed
+
+- Futures grid bots: Realized, Unrealized, Free profit, Avg daily and Annualized percentages now divide by the margin (initial value ÷ leverage), the same basis as Net PnL %, and the chip shows it as "on margin, Nx"
+
+## [2.140.10] - 2026-11-29
+
+### Added
+
+- Bot form: saving a spot DCA or combo bot now shows a non-blocking notice when another of your bots on the same exchange account trades the same pair in the opposite direction
+
+## [2.140.9] - 2026-11-29
+
+### Fixed
+
+- Move SL trigger is now checked against the highest take-profit target when multiple targets are on, instead of the hidden single-target value
+
+## [2.140.8] - 2026-11-29
+
+### Changed
+
+- Crash reports for "Maximum update depth exceeded" render loops now carry a longer stack and the components that re-rendered in the runaway commits, so the loop's cause can be identified.
+
+## [2.140.7] - 2026-11-29
+
+### Fixed
+
+- Exchange card: a Hyperliquid connection whose API wallet has expired now shows "Expired" instead of "OK"
+
+## [2.140.6] - 2026-11-29
+
+### Fixed
+
+- Hyperliquid wallet connect and renewal no longer spin forever when the wallet never answers: after 60 seconds they stop, say the wallet did not respond, and can be retried. A request already waiting in the wallet is now named as such.
+
 ## [2.140.5] - 2026-11-28
 
 ### Fixed
