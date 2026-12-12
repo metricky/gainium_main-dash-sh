@@ -1,6 +1,9 @@
 import { isColdStoreArchiveUx } from '@/utils/coldStore';
 import { IS_CLOUD } from '../../config/mode';
-import { TRAILING_EXECUTION_BACKEND } from '@/types/orderExecution';
+import {
+  COMBO_TRAILING_EXECUTION_BACKEND,
+  TRAILING_EXECUTION_BACKEND,
+} from '@/types/orderExecution';
 
 // Cold-store adds `coldArchived` to the bot GraphQL types. Only REQUEST it once
 // the cold-store UX is live (flag on) — a backend that predates the field would
@@ -23,13 +26,13 @@ const DCA_TRAIL_SELECTION = TRAILING_EXECUTION_BACKEND
 const TRAIL_ENTRIES_SELECTION = TRAILING_EXECUTION_BACKEND
   ? 'trailEntries { symbol startedAt startPrice best trigger expiresAt }'
   : '';
-const COMBO_TRAIL_SELECTION = TRAILING_EXECUTION_BACKEND
+const COMBO_TRAIL_SELECTION = COMBO_TRAILING_EXECUTION_BACKEND
   ? 'comboTrail { peak fireAt armedAt firePrice }'
   : '';
 // Whether the combo engine acts on a bot's `trailingTp` (spec 408 §12.1). Only
 // on combo BOT settings: a backtest's settings never carry the marker, and the
 // form keeps their `trailingTp` because the key is then absent.
-const COMBO_TRAIL_OPT_IN_SELECTION = TRAILING_EXECUTION_BACKEND
+const COMBO_TRAIL_OPT_IN_SELECTION = COMBO_TRAILING_EXECUTION_BACKEND
   ? 'comboTrailOptIn'
   : '';
 

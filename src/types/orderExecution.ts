@@ -1,4 +1,5 @@
 import { IS_CLOUD } from '@/config/mode';
+import { takeProfitTrailingMax } from '@/utils/bots/combo/trailing-tp-limits';
 
 /**
  * How an order is executed — one shape for the base order, DCA orders and
@@ -83,6 +84,15 @@ export const EXECUTION_LIMITS = {
   trailPerc: { min: 0.1, max: 10 },
   trailExpireMin: { min: 0, max: 10_080 },
 } as const;
+
+/** Combo TP trails net-profit points; other stages trail price percentages. */
+export const trailingDistanceLimits = (
+  stage: ExecutionStage,
+  isCombo = false
+): { min: number; max: number } =>
+  stage === 'tp' && isCombo
+    ? { min: EXECUTION_LIMITS.trailPerc.min, max: takeProfitTrailingMax(true) }
+    : EXECUTION_LIMITS.trailPerc;
 
 /** Defaults a field takes when the user first switches into a mode. */
 export const EXECUTION_MODE_DEFAULTS: Record<ExecutionMode, OrderExecution> = {
@@ -178,6 +188,10 @@ export const availableExecutionModes = (
  */
 export const TRAILING_EXECUTION_BACKEND = IS_CLOUD;
 
+// Our native self-hosted Main-App branch supports Combo TP (spec 408) and
+// its opt-in/state fields. Leave other new trailing stages cloud-gated.
+export const COMBO_TRAILING_EXECUTION_BACKEND = true;
+
 /**
  * Spec 408 §12: the trailing parts behind the trailing beta. The DCA bot's
  * trailing take profit and stop loss are not: every user has had them.
@@ -201,11 +215,11 @@ export const trailingAvailable = (
   }
   // DCA-bot take profit / stop loss trailing is the legacy trailingTp /
   // trailingSl every backend runs. Everything else needs spec 408's engine.
-  if (!TRAILING_EXECUTION_BACKEND && (ctx.isCombo || (stage !== 'tp' && stage !== 'sl'))) {
-    return false;
-  }
   if (ctx.isCombo) {
-    return stage === 'tp' && !ctx.multiTarget;
+    return COMBO_TRAILING_EXECUTION_BACKEND && stage === 'tp' && !ctx.multiTarget;
+  }
+  if (!TRAILING_EXECUTION_BACKEND && stage !== 'tp' && stage !== 'sl') {
+    return false;
   }
   if (stage === 'tp') {
     return !ctx.multiTarget;

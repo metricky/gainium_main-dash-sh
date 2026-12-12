@@ -10,6 +10,7 @@ import {
 } from '@/types';
 import type { BotFormData } from '@/types/bots/form';
 import type { GlobalVariable } from '@/types/globalVariables';
+import { takeProfitTrailingMax } from '@/utils/bots/combo/trailing-tp-limits';
 import {
   calculatePercentFromValue,
   calculateValueFromPercent,
@@ -28,7 +29,20 @@ export type TakeProfitBindableField =
 export type FormUpdateInstruction = [Fields, BotFormUpdateValue];
 
 const TRAILING_TP_MIN = 0;
-const TRAILING_TP_MAX = 10;
+
+/** Shared by form hydration and variable resolution; preserve DCA's legacy minimum. */
+export const sanitizeTrailingTpDistance = (
+  value: string | number,
+  isCombo = false
+): string =>
+  formatNumericString(
+    sanitizePercentageInput(
+      value,
+      TRAILING_TP_MIN,
+      takeProfitTrailingMax(isCombo)
+    ),
+    3
+  );
 
 export interface VariableBindingEffect {
   updates: FormUpdateInstruction[];
@@ -437,7 +451,8 @@ export const deriveTimerAvailabilityEffects = ({
 
 export const resolveVariableBindingEffects = (
   field: TakeProfitBindableField,
-  variable: GlobalVariable | null
+  variable: GlobalVariable | null,
+  isCombo = false
 ): VariableBindingEffect | null => {
   if (!variable || variable.value === undefined || variable.value === null) {
     return null;
@@ -464,14 +479,7 @@ export const resolveVariableBindingEffects = (
           ['trailingTp', true],
           [
             'trailingTpPerc',
-            formatNumericString(
-              sanitizePercentageInput(
-                nextValue,
-                TRAILING_TP_MIN,
-                TRAILING_TP_MAX
-              ),
-              3
-            ),
+            sanitizeTrailingTpDistance(nextValue, isCombo),
           ],
         ],
       };

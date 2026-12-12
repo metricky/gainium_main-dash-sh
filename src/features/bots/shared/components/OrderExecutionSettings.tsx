@@ -38,6 +38,7 @@ import {
   TRAIL_DEFAULTS,
   trailingAvailable,
   trailingBetaGated,
+  trailingDistanceLimits,
   trailingExecutionModes,
   triggerFromCloseCondition,
   type ExecutionMode,
@@ -319,6 +320,7 @@ export const OrderExecutionSettings: React.FC<OrderExecutionSettingsProps> = ({
     (!betaGated || trailBeta.allowed || !!value.trail);
   // Combo take profit trails the deal's net profit, not the price.
   const comboTp = !!modeContext.isCombo && stage === 'tp';
+  const trailLimits = trailingDistanceLimits(stage, !!modeContext.isCombo);
   const trailing = canTrail && !!value.trail && !trailingLockedReason;
   const modes = trailing
     ? trailingExecutionModes(stage, modeContext)
@@ -520,7 +522,7 @@ export const OrderExecutionSettings: React.FC<OrderExecutionSettingsProps> = ({
                   onChange={(v) => set({ trailPerc: v })}
                   unit="%"
                   step={0.1}
-                  {...EXECUTION_LIMITS.trailPerc}
+                  {...trailLimits}
                   disabled={disabled || !!trailPercBinding?.bound}
                 />
               )}
@@ -807,7 +809,7 @@ export const ExitExecutionRow: React.FC<ExitExecutionRowProps> = ({
   const applyTrailVar = (variable: GlobalVariable | null) => {
     const n = Number(variable?.value);
     if (!variable || !Number.isFinite(n)) return;
-    const { min, max } = EXECUTION_LIMITS.trailPerc;
+    const { min, max } = trailingDistanceLimits(stage, isCombo);
     setValue({
       ...value,
       trail: true,

@@ -115,6 +115,7 @@ import {
     enforceTrailingCompatibility,
     resolveMultiTargetPercentageFloor,
     resolveVariableBindingEffects,
+    sanitizeTrailingTpDistance,
     type FormUpdateInstruction,
 } from '@/utils/bots/dca/take-profit-behaviours';
 import { useHedgeBotFormOptional } from '@/contexts/bots/form/HedgeBotFormProvider';
@@ -2390,7 +2391,7 @@ export const TakeProfitSettings: React.FC = () => {
   const applyVariableToField = useCallback(
     (field: TakeProfitBindableField, variable: GlobalVariable | null) => {
       const effect = variable
-        ? resolveVariableBindingEffects(field, variable)
+        ? resolveVariableBindingEffects(field, variable, isComboBot)
         : null;
 
       if (!effect) {
@@ -2420,7 +2421,13 @@ export const TakeProfitSettings: React.FC = () => {
         scheduleFocus(focusTimerInput);
       }
     },
-    [applyUpdates, focusTimerInput, handleTimerValueChange, scheduleFocus]
+    [
+      applyUpdates,
+      focusTimerInput,
+      handleTimerValueChange,
+      scheduleFocus,
+      isComboBot,
+    ]
   );
 
   // Removed broken self-comparison check that always evaluated to false
@@ -2467,19 +2474,15 @@ export const TakeProfitSettings: React.FC = () => {
       return;
     }
 
-    const sanitized = formatNumericString(
-      sanitizePercentageInput(
-        trailingTpPerc ?? TRAILING_TP_MIN,
-        TRAILING_TP_MIN,
-        TRAILING_TP_MAX
-      ),
-      3
+    const sanitized = sanitizeTrailingTpDistance(
+      trailingTpPerc ?? TRAILING_TP_MIN,
+      isComboBot
     );
 
     if (sanitized !== String(trailingTpPerc ?? '')) {
       updateFormData('trailingTpPerc', sanitized);
     }
-  }, [trailingTpPerc, trailingTp, updateFormData]);
+  }, [trailingTpPerc, trailingTp, updateFormData, isComboBot]);
 
   useEffect(() => {
     // Spec 410 §3.4: a combo below its floor gets an inline error, never a
